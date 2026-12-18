@@ -56,8 +56,8 @@ final class CashTillCommerceTest extends EVC_WP_Test_Case {
 
     // ---- helpers ------------------------------------------------------------------------------------
 
-    private function customer(string $last = 'Παπαδοπούλου', bool $terms = true): int {
-        $id = (int) self::factory()->user->create(array('role' => 'customer', 'first_name' => 'Μαρία', 'last_name' => $last, 'user_email' => 'cash.' . wp_generate_password(8, false, false) . '@example.org'));
+    private function customer(string $last = 'Παπαδοπούλου', bool $terms = true, string $first = 'Μαρία'): int {
+        $id = (int) self::factory()->user->create(array('role' => 'customer', 'first_name' => $first, 'last_name' => $last, 'user_email' => 'cash.' . wp_generate_password(8, false, false) . '@example.org'));
         if ($terms) {
             update_user_meta($id, EVC_Cash_Till_Rules::TERMS_META, array('version' => EVC_Onboarding_Rules::TERMS_VERSION, 'at' => gmdate('c')));
         }
@@ -477,13 +477,13 @@ final class CashTillCommerceTest extends EVC_WP_Test_Case {
         for ($i = 0; $i < 30; $i++) {
             $this->customer('Παπαδάκης');
         }
-        $newest = $this->customer('Παπαδόπουλος');
+        $newest = $this->customer('Παπαδόπουλος', true, 'Νίκος');
         $this->assertGreaterThan(0, $newest);
         $r = $this->till(self::SEARCH, array('query' => 'Παπα'));
         $this->assertSame(200, $r->get_status());
         $rows = $r->get_data()['results'];
         $this->assertCount(5, $rows, 'never more than five');
-        $this->assertSame('Μαρία Π.', $rows[0]['name']);
+        $this->assertSame('Νίκος Π.', $rows[0]['name'], 'the newest account comes first');
         foreach (array('Παπαδοπουλος', 'ΠΑΠΑΔΟΠΟΥΛΟΣ', 'παπαδόπουλος') as $typed) {
             $found = $this->till(self::SEARCH, array('query' => $typed))->get_data()['results'];
             $this->assertCount(1, $found, $typed);

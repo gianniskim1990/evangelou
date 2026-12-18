@@ -1,4 +1,4 @@
-// STAGE-09 fix round: till cash flow, parsers and words (expired confirmation, manager follow-up, masked e-mail on the confirm screen).
+// STAGE-09 fix round: till cash flow, parsers and words (expired confirmation, manager follow-up, masked e-mail on the confirm screen, newest-first search).
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
