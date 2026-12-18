@@ -65,19 +65,27 @@ final class EVC_Cash_Till_Service {
         if (!$this->allow(self::SEARCH, $session_ref, self::SEARCH_MAX)) {
             return array('status' => 'rate_limited');
         }
-        $results = array();
+        $ready = array();
+        $others = array();
         foreach ($this->search->find($parsed) as $found) {
             $state = $this->state_of($confirmer->till_cash_blocker($found['id']));
             if ($state === null) {
                 continue;
             }
-            $results[] = array('ref' => EVC_Cash_Till_Rules::make_ref($this->secret, $session_ref, $found['id']), 'name' => $found['name'], 'email' => $found['email'], 'state' => $state);
+            $row = array('ref' => EVC_Cash_Till_Rules::make_ref($this->secret, $session_ref, $found['id']), 'name' => $found['name'], 'email' => $found['email'], 'state' => $state);
+            if ($state === 'ready') {
+                $ready[] = $row;
+            } else {
+                $others[] = $row;
+            }
         }
+        // The customers who can be activated come first (newest first inside each group), then those who only need an explanation.
+        $results = array_slice(array_merge($ready, $others), 0, EVC_Cash_Till_Rules::MAX_RESULTS);
         return array('status' => 'ok', 'results' => $results);
     }
 
     /**
-     * @return array{status:string,name?:string,amount?:string,token?:string}
+     * @return array{status:string,name?:string,email?:string,amount?:string,token?:string}
      *         status: ready | already_active | open_order | not_eligible | unavailable
      */
     public function prepare(string $session_ref, $ref): array {
@@ -96,6 +104,7 @@ final class EVC_Cash_Till_Service {
         return array(
             'status' => 'ready',
             'name' => EVC_Cash_Till_Rules::short_name((string) get_user_meta($customer, 'first_name', true), (string) get_user_meta($customer, 'last_name', true)),
+            'email' => EVC_Cash_Till_Rules::mask_email((string) get_userdata($customer)->user_email),
             'amount' => EVC_Cash_Till_Rules::AMOUNT_TEXT,
             'token' => EVC_Cash_Till_Rules::make_token($this->secret, $session_ref, $customer, ($this->now)()),
         );
@@ -103,7 +112,7 @@ final class EVC_Cash_Till_Service {
 
     /**
      * @return array{status:string}
-     *         status: activated | already_active | open_order | not_eligible | pending | failed | rate_limited | unavailable
+     *         status: activated | already_active | open_order | not_eligible | token_expired | pending | manager_required | failed | rate_limited | unavailable
      */
     public function activate(string $session_ref, int $actor, $ref, $token): array {
         $confirmer = ($this->confirmer)();
@@ -111,7 +120,14 @@ final class EVC_Cash_Till_Service {
         if (!$confirmer instanceof EVC_Wc_Completion_Confirmer || $session_ref === '') {
             return array('status' => 'unavailable');
         }
-        if ($customer < 1 || !EVC_Cash_Till_Rules::token_valid($this->secret, $session_ref, $customer, $token, ($this->now)())) {
+        if ($customer < 1) {
+            return array('status' => 'not_eligible');
+        }
+        $token_state = EVC_Cash_Till_Rules::token_state($this->secret, $session_ref, $customer, $token, ($this->now)());
+        if ($token_state === EVC_Cash_Till_Rules::TOKEN_EXPIRED) {
+            return array('status' => 'token_expired'); // M3: the 3 minute confirmation ran out; the tablet asks to choose again
+        }
+        if ($token_state !== EVC_Cash_Till_Rules::TOKEN_OK) {
             return array('status' => 'not_eligible');
         }
         if (!$this->allow(self::ACTIVATE, $session_ref, self::ACTIVATE_MAX)) {
@@ -137,10 +153,13 @@ final class EVC_Cash_Till_Service {
             }
             return 'not_eligible';
         }
-        if ($r->followup !== null || $r->outcome === EVC_Wc_Completion_Result::DEFERRED) {
-            return 'pending'; // taken, and the shop's recovery step finishes it: never counted twice
+        if ($r->outcome === EVC_Wc_Completion_Result::DEFERRED || ($r->followup !== null && strpos((string) $r->followup, EVC_Cash_Till_Rules::FOLLOWUP_OPEN_PREFIX) === 0)) {
+            return 'pending'; // taken, and the shop's recovery step retries it: never counted twice
         }
-        return 'failed';
+        if ($r->followup !== null) {
+            return 'manager_required'; // taken, but stopped for good (manager follow-up): recovery will NOT finish it
+        }
+        return 'failed'; // stopped before anything was claimed: the new order was cancelled, the shop can retry
     }
 
     /** The tablet's word for a blocker; null = this customer is not listed (not an eligible, self-registered customer). */

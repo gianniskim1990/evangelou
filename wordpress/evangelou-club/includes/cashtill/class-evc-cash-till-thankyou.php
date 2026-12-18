@@ -49,6 +49,9 @@ final class EVC_Cash_Till_Thankyou {
                 $club = true;
             }
         }
+        if (!in_array((string) $order->get_status(), array('pending', 'on-hold', 'processing'), true)) {
+            return null; // L6: the deposit text only while the order still waits for the shop
+        }
         if (!$club || (string) $order->get_payment_method() !== EVC_Commerce_Source_Config::PAYMENT_METHOD || (string) $order->get_created_via() === EVC_Cash_Till_Rules::CREATED_VIA) {
             return null;
         }

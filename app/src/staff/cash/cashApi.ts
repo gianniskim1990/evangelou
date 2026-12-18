@@ -7,8 +7,8 @@ import { restRouteUrl } from "../../lib/restRoute";
  * (the controller ends the session); everything else is an answer.
  *
  *   POST /till/cash/search    {query}      -> 200 {results:[{ref,name,email,state}]} | 422 | 429 | 503
- *   POST /till/cash/prepare   {ref}        -> 200 {status:"ready",name,amount,token} | {status: already_active|open_order|not_eligible}
- *   POST /till/cash/activate  {ref,token}  -> 200 {status: activated|already_active|open_order|not_eligible|pending|failed} | 429 | 503
+ *   POST /till/cash/prepare   {ref}        -> 200 {status:"ready",name,email,amount,token} | {status: already_active|open_order|not_eligible}
+ *   POST /till/cash/activate  {ref,token}  -> 200 {status: activated|already_active|open_order|not_eligible|pending|manager_required|failed|token_expired} | 429 | 503
  */
 
 export const CASH_TIMEOUT_MS = 15_000;
@@ -22,10 +22,10 @@ export interface CashCustomer {
 }
 export type SearchOutcome = { kind: "found"; results: CashCustomer[] } | { kind: "invalid" | "rate_limited" | "unavailable" };
 export type PrepareOutcome =
-  | { kind: "ready"; name: string; amount: string; token: string }
+  | { kind: "ready"; name: string; email: string; amount: string; token: string }
   | { kind: "already_active" | "open_order" | "not_eligible" | "unavailable" };
-export type ActivateStatus = "activated" | "already_active" | "open_order" | "not_eligible" | "pending" | "failed";
-export type ActivateOutcome = { kind: "done"; status: ActivateStatus } | { kind: "rate_limited" | "unavailable" } | { kind: "unknown" };
+export type ActivateStatus = "activated" | "already_active" | "open_order" | "not_eligible" | "pending" | "manager_required" | "failed";
+export type ActivateOutcome = { kind: "done"; status: ActivateStatus } | { kind: "rate_limited" | "unavailable" | "expired" } | { kind: "unknown" };
 
 export interface CashApi {
   search(query: string, signal: AbortSignal): Promise<SearchOutcome>;
@@ -59,8 +59,8 @@ export function parsePrepare(status: number, body: unknown): PrepareOutcome | nu
   if (status === 503 && isEnvelope(body, "cash_unavailable")) return { kind: "unavailable" };
   if (status !== 200 || !isRecord(body)) return null;
   if (body.status === "ready") {
-    if (!keysAre(body, ["status", "name", "amount", "token"]) || !text(body.name, 120) || body.amount !== "20,00" || typeof body.token !== "string" || !TOKEN_RE.test(body.token)) return null;
-    return { kind: "ready", name: body.name, amount: body.amount, token: body.token };
+    if (!keysAre(body, ["status", "name", "email", "amount", "token"]) || !text(body.name, 120) || !text(body.email, 120) || body.amount !== "20,00" || typeof body.token !== "string" || !TOKEN_RE.test(body.token)) return null;
+    return { kind: "ready", name: body.name, email: body.email, amount: body.amount, token: body.token };
   }
   if ((body.status === "already_active" || body.status === "open_order" || body.status === "not_eligible") && keysAre(body, ["status"])) return { kind: body.status };
   return null;
@@ -71,7 +71,8 @@ export function parseActivate(status: number, body: unknown): ActivateOutcome | 
   if (status === 503 && isEnvelope(body, "cash_unavailable")) return { kind: "unavailable" };
   if (status !== 200 || !isRecord(body) || !keysAre(body, ["status"])) return null;
   const s = body.status;
-  if (s === "activated" || s === "already_active" || s === "open_order" || s === "not_eligible" || s === "pending" || s === "failed") return { kind: "done", status: s };
+  if (s === "token_expired") return { kind: "expired" };
+  if (s === "activated" || s === "already_active" || s === "open_order" || s === "not_eligible" || s === "pending" || s === "manager_required" || s === "failed") return { kind: "done", status: s };
   return null;
 }
 

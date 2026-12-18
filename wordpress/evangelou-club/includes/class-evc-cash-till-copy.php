@@ -17,7 +17,7 @@ final class EVC_Cash_Till_Copy {
     const THANKYOU_TITLE = 'Τι κάνετε τώρα';
     /** %s = the order number with a hash, e.g. #123 */
     const THANKYOU_STEP_PAY = 'Κάντε κατάθεση 20,00 € στον τραπεζικό λογαριασμό του καταστήματος, με τα στοιχεία που φαίνονται σε αυτή τη σελίδα. Στην αιτιολογία γράψτε τον αριθμό της παραγγελίας: %s.';
-    const THANKYOU_STEP_WAIT = 'Η συνδρομή σας ξεκινά όταν το κατάστημα δει την κατάθεση και επιβεβαιώσει την παραγγελία. Αυτό δεν γίνεται αμέσως· μπορεί να χρειαστεί μία εργάσιμη ημέρα.';
+    const THANKYOU_STEP_WAIT = 'Η συνδρομή σας ξεκινά όταν το κατάστημα δει την κατάθεση και επιβεβαιώσει την παραγγελία.';
     const THANKYOU_STEP_APP = 'Όταν ξεκινήσει, η κάρτα μέλους με το QR εμφανίζεται στον λογαριασμό σας. Μέχρι τότε η εφαρμογή γράφει ότι δεν υπάρχει ενεργή συνδρομή, και αυτό είναι φυσιολογικό.';
     const THANKYOU_LINK = 'Στον λογαριασμό μέλους';
     /** Shown only while the cash way is on. */
@@ -38,6 +38,15 @@ final class EVC_Cash_Till_Copy {
     const ADMIN_AUDIT_TITLE = 'Πρόσφατες προσπάθειες από το ταμείο';
     const ADMIN_AUDIT_COL_OUTCOME = 'Αποτέλεσμα';
     const ADMIN_AUDIT_COL_SESSION = 'Συσκευή ταμείου';
+    const ADMIN_NEEDS_CHECK = 'Χρειάζεται έλεγχο: η πληρωμή καταγράφηκε αλλά η συνδρομή δεν ξεκίνησε. Ανοίξτε την παραγγελία και ειδοποιήστε τον υπεύθυνο.';
+    const ADMIN_NEEDS_CHECK_STALE = 'Χρειάζεται έλεγχο: η παραγγελία έμεινε στη μέση. Ακυρώστε την, ή ολοκληρώστε την ως διαχειριστής αν ο πελάτης πλήρωσε.';
+    const OUTCOME_ACTIVATED = 'Ενεργοποιήθηκε';
+    const OUTCOME_ALREADY_ACTIVE = 'Είχε ήδη ενεργή συνδρομή';
+    const OUTCOME_OPEN_ORDER = 'Υπήρχε ανοιχτή παραγγελία';
+    const OUTCOME_NOT_ELIGIBLE = 'Δεν επιτρέπεται';
+    const OUTCOME_PENDING = 'Σε εξέλιξη';
+    const OUTCOME_MANAGER_REQUIRED = 'Χρειάζεται έλεγχο';
+    const OUTCOME_FAILED = 'Δεν ενεργοποιήθηκε';
     const ADMIN_AUDIT_EMPTY = 'Δεν έχουν καταγραφεί προσπάθειες.';
 
     // ---- till REST messages (the tablet shows its own words; these fill the error envelope) ----------------------

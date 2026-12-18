@@ -17,7 +17,13 @@ final class EVC_Cash_Till_Rules {
     const MIN_SURNAME = 3;
     const MIN_PHONE_DIGITS = 8;
     const MAX_QUERY = 100;
+    /** The follow-up index of a Club order (a test pins these to EVC_Wc_Completion_Markers): open:N = the recovery retries, manager:code = stopped for good. */
+    const FOLLOWUP_META = '_evc_club_wc_followup';
+    const FOLLOWUP_OPEN_PREFIX = 'open:';
+    const FOLLOWUP_MANAGER_PREFIX = 'manager:';
     const MAX_RESULTS = 5;
+    /** Customers the search class may hand to the service (which lists at most MAX_RESULTS of those that can be activated or explained). */
+    const MAX_CANDIDATES = 25;
     /** How long the confirmation token of the «prepare» step stays valid (seconds). */
     const TOKEN_TTL = 180;
     /** The amount shown on the tablet (the Club price; the order itself is checked to be exactly 20.00 EUR). */
@@ -125,14 +131,42 @@ final class EVC_Cash_Till_Rules {
     }
 
     public static function token_valid(string $secret, string $session_ref, int $user_id, $token, int $now): bool {
+        return self::token_state($secret, $session_ref, $user_id, $token, $now) === self::TOKEN_OK;
+    }
+
+    const TOKEN_OK = 'ok';
+    const TOKEN_EXPIRED = 'expired';
+    const TOKEN_INVALID = 'invalid';
+
+    /**
+     * ok | expired (genuine for this session and customer, but older than TOKEN_TTL) | invalid (anything else:
+     * malformed, another session, another customer, forged, or dated in the future).
+     */
+    public static function token_state(string $secret, string $session_ref, int $user_id, $token, int $now): string {
         if (!is_string($token) || preg_match('/^(\d{9,12})\.([0-9a-f]{32})$/D', $token, $m) !== 1) {
-            return false;
+            return self::TOKEN_INVALID;
         }
         $expires = (int) $m[1];
-        if ($expires < $now || $expires > $now + self::TOKEN_TTL) {
-            return false;
+        if ($expires > $now + self::TOKEN_TTL) {
+            return self::TOKEN_INVALID;
         }
-        return hash_equals(self::mac($secret, 'token', $session_ref, $user_id . '|' . $expires), $m[2]);
+        if (!hash_equals(self::mac($secret, 'token', $session_ref, $user_id . '|' . $expires), $m[2])) {
+            return self::TOKEN_INVALID;
+        }
+        return $expires < $now ? self::TOKEN_EXPIRED : self::TOKEN_OK;
+    }
+
+    /**
+     * Search folding (M2): lower case, Greek accents and the diaeresis removed, final sigma = sigma, so «Παπαδοπουλος»
+     * finds «Παπαδόπουλος» and «ΠΑΠΑΔΟΠΟΥΛΟΣ» finds «Παπαδοπούλου» prefixes alike. Applied to BOTH sides.
+     */
+    public static function fold(string $s): string {
+        $s = trim($s);
+        $s = function_exists('mb_strtolower') ? mb_strtolower($s, 'UTF-8') : strtolower($s);
+        return strtr($s, array(
+            'ά' => 'α', 'έ' => 'ε', 'ή' => 'η', 'ί' => 'ι', 'ϊ' => 'ι', 'ΐ' => 'ι', 'ό' => 'ο', 'ύ' => 'υ', 'ϋ' => 'υ', 'ΰ' => 'υ', 'ώ' => 'ω',
+            'ς' => 'σ',
+        ));
     }
 
     /** The secret of the references: derived from a WordPress salt with its own label (never the salt itself). */

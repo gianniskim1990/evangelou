@@ -49,7 +49,7 @@ final class EVC_Cash_Till_Admin_Page {
             }
             echo '</tr></thead><tbody>';
             foreach ($rows as $r) {
-                echo '<tr><td>' . esc_html($r['date']) . '</td><td>' . esc_html($r['customer']) . '</td><td><a href="' . esc_url($r['url']) . '">#' . (int) $r['id'] . '</a></td><td>' . esc_html($r['amount']) . '</td><td>' . esc_html($r['status']) . '</td></tr>';
+                echo '<tr><td>' . esc_html($r['date']) . '</td><td>' . esc_html($r['customer']) . '</td><td><a href="' . esc_url($r['url']) . '">#' . (int) $r['id'] . '</a></td><td>' . esc_html($r['amount']) . '</td><td>' . esc_html($r['status']) . ($r['check'] !== '' ? '<br><strong>' . esc_html($r['check']) . '</strong>' : '') . '</td></tr>';
             }
             echo '</tbody></table>';
         }
@@ -60,7 +60,7 @@ final class EVC_Cash_Till_Admin_Page {
         } else {
             echo '<table class="widefat striped"><thead><tr><th>' . esc_html(EVC_Cash_Till_Copy::ADMIN_COL_DATE) . '</th><th>' . esc_html(EVC_Cash_Till_Copy::ADMIN_AUDIT_COL_SESSION) . '</th><th>' . esc_html(EVC_Cash_Till_Copy::ADMIN_COL_CUSTOMER) . '</th><th>' . esc_html(EVC_Cash_Till_Copy::ADMIN_COL_ORDER) . '</th><th>' . esc_html(EVC_Cash_Till_Copy::ADMIN_AUDIT_COL_OUTCOME) . '</th></tr></thead><tbody>';
             foreach ($lines as $l) {
-                echo '<tr><td>' . esc_html(self::date($l['t'])) . '</td><td>' . esc_html($l['s']) . '</td><td>' . (int) $l['c'] . '</td><td>' . ($l['o'] > 0 ? '#' . (int) $l['o'] : '-') . '</td><td>' . esc_html($l['r']) . '</td></tr>';
+                echo '<tr><td>' . esc_html(self::date($l['t'])) . '</td><td>' . esc_html($l['s']) . '</td><td>' . (int) $l['c'] . '</td><td>' . ($l['o'] > 0 ? '#' . (int) $l['o'] : '-') . '</td><td>' . esc_html(self::outcome_label($l['r'])) . '</td></tr>';
             }
             echo '</tbody></table>';
         }
@@ -73,12 +73,38 @@ final class EVC_Cash_Till_Admin_Page {
             && !in_array(EVC_Staff_Role::ROLE, (array) $user->roles, true) && !is_multisite();
     }
 
+    /** The audit keeps the machine word; the page shows it in Greek (an unknown word is shown as «Άγνωστο»). */
+    public static function outcome_label(string $outcome): string {
+        $map = array(
+            'activated' => EVC_Cash_Till_Copy::OUTCOME_ACTIVATED,
+            'already_active' => EVC_Cash_Till_Copy::OUTCOME_ALREADY_ACTIVE,
+            'open_order' => EVC_Cash_Till_Copy::OUTCOME_OPEN_ORDER,
+            'not_eligible' => EVC_Cash_Till_Copy::OUTCOME_NOT_ELIGIBLE,
+            'pending' => EVC_Cash_Till_Copy::OUTCOME_PENDING,
+            'manager_required' => EVC_Cash_Till_Copy::OUTCOME_MANAGER_REQUIRED,
+            'failed' => EVC_Cash_Till_Copy::OUTCOME_FAILED,
+        );
+        return $map[$outcome] ?? 'Άγνωστο';
+    }
+
     private static function date(int $ts): string {
         return wp_date('d/m/Y H:i', $ts);
     }
 
+    /** A manager follow-up (paid but not started), or an order left pending / on hold / failed by an interrupted run. */
+    private static function check_text(WC_Order $o): string {
+        $follow = (string) $o->get_meta(EVC_Cash_Till_Rules::FOLLOWUP_META, true);
+        if (strpos($follow, EVC_Cash_Till_Rules::FOLLOWUP_MANAGER_PREFIX) === 0) {
+            return EVC_Cash_Till_Copy::ADMIN_NEEDS_CHECK;
+        }
+        if (in_array((string) $o->get_status(), array('pending', 'on-hold', 'processing', 'failed'), true)) {
+            return EVC_Cash_Till_Copy::ADMIN_NEEDS_CHECK_STALE;
+        }
+        return '';
+    }
+
     /**
-     * @return array<int,array{id:int,date:string,customer:string,amount:string,status:string,url:string}>|null null = unreadable
+     * @return array<int,array{id:int,date:string,customer:string,amount:string,status:string,check:string,url:string}>|null null = unreadable
      */
     public function rows(): ?array {
         if (!function_exists('wc_get_orders')) {
@@ -106,6 +132,7 @@ final class EVC_Cash_Till_Admin_Page {
                 'customer' => trim($o->get_billing_first_name() . ' ' . $o->get_billing_last_name()),
                 'amount' => str_replace('.', ',', (string) wc_format_decimal($o->get_total(), 2)) . ' €',
                 'status' => (string) wc_get_order_status_name($o->get_status()),
+                'check' => self::check_text($o),
                 'url' => (string) $o->get_edit_order_url(),
             );
         }

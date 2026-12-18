@@ -115,7 +115,7 @@ function Confirm({ flow, state }: { flow: CashFlow; state: Extract<CashScreen, {
     <section aria-busy={state.busy || undefined}>
       <Heading k={`confirm-${state.stage}`}>{first ? c.firstTitle : c.secondTitle}</Heading>
       <p className="mt-2 text-[15px]" data-evc-cash="confirm-body">
-        {first ? c.firstBody(state.name, state.amount) : c.secondBody(state.name, state.amount)}
+        {first ? c.firstBody(state.name, state.amount, state.email) : c.secondBody(state.name, state.amount, state.email)}
       </p>
       <Notice notice={state.notice} />
       <div className="mt-6 flex flex-col gap-2.5 sm:flex-row">

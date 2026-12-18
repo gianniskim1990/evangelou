@@ -54,4 +54,44 @@ final class CashTillNoCommerceTest extends EVC_WP_Test_Case {
         $this->assertSame(array('status' => 'unavailable'), $service->prepare('abcdef0123456789abcdef0123456789', 'x'));
         $this->assertSame(array('status' => 'unavailable'), $service->activate('abcdef0123456789abcdef0123456789', 1, 'x', 'y'));
     }
+
+    public function test_the_surname_rule_is_a_folded_prefix(): void {
+        $this->assertTrue(EVC_Cash_Till_Search::surname_starts_with('Παπαδόπουλος', 'Παπαδοπουλος'));
+        $this->assertTrue(EVC_Cash_Till_Search::surname_starts_with('Παπαδόπουλος', 'ΠΑΠΑΔΟ'));
+        $this->assertFalse(EVC_Cash_Till_Search::surname_starts_with('Παπαδόπουλος', 'πουλος'), 'a prefix, not a part');
+        $this->assertFalse(EVC_Cash_Till_Search::surname_starts_with('Παπαδόπουλος', ''));
+    }
+
+    public function test_the_followup_words_are_the_ones_of_the_markers(): void {
+        $this->assertSame(EVC_Wc_Completion_Markers::FOLLOWUP_KEY, EVC_Cash_Till_Rules::FOLLOWUP_META);
+        $this->assertSame(EVC_Wc_Completion_Markers::OPEN_PREFIX, EVC_Cash_Till_Rules::FOLLOWUP_OPEN_PREFIX);
+        $this->assertSame(EVC_Wc_Completion_Markers::MANAGER_PREFIX, EVC_Cash_Till_Rules::FOLLOWUP_MANAGER_PREFIX);
+    }
+
+    public function test_a_followup_that_the_recovery_will_not_retry_is_never_called_pending(): void {
+        $make = function (string $outcome, ?string $followup): EVC_Wc_Completion_Result {
+            $r = new EVC_Wc_Completion_Result($outcome, 'x');
+            $r->followup = $followup;
+            return $r;
+        };
+        $U = EVC_Wc_Completion_Result::UNAVAILABLE;
+        $this->assertSame('pending', EVC_Cash_Till_Service::status_of($make($U, 'open:0')));
+        $this->assertSame('pending', EVC_Cash_Till_Service::status_of($make($U, 'open:3')));
+        $this->assertSame('pending', EVC_Cash_Till_Service::status_of($make(EVC_Wc_Completion_Result::DEFERRED, null)));
+        $this->assertSame('manager_required', EVC_Cash_Till_Service::status_of($make($U, 'manager:order_changed')));
+        $this->assertSame('manager_required', EVC_Cash_Till_Service::status_of($make(EVC_Wc_Completion_Result::CONFLICT, 'manager:x')));
+        $this->assertSame('manager_required', EVC_Cash_Till_Service::status_of($make($U, 'followup_not_written')), 'an unwritten index is not a retry either');
+        $this->assertSame('failed', EVC_Cash_Till_Service::status_of($make($U, null)));
+        $this->assertSame('activated', EVC_Cash_Till_Service::status_of($make(EVC_Wc_Completion_Result::RECORDED, null)));
+        $refused = new EVC_Wc_Completion_Result(EVC_Wc_Completion_Result::REFUSED, 'already_active');
+        $this->assertSame('already_active', EVC_Cash_Till_Service::status_of($refused));
+    }
+
+    public function test_the_audit_outcomes_are_shown_in_greek(): void {
+        foreach (array('activated', 'already_active', 'open_order', 'not_eligible', 'pending', 'manager_required', 'failed') as $code) {
+            $label = EVC_Cash_Till_Admin_Page::outcome_label($code);
+            $this->assertSame(0, preg_match('/[A-Za-z]/', $label), $code . ' → ' . $label);
+        }
+        $this->assertSame('Άγνωστο', EVC_Cash_Till_Admin_Page::outcome_label('whatever'));
+    }
 }

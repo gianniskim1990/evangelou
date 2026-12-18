@@ -112,4 +112,31 @@ final class CashTillRulesTest extends TestCase {
             $this->assertStringContainsString($text, $docs, $name . ' is printed in docs/cash-till.md');
         }
     }
+
+    public function test_an_expired_token_is_told_apart_from_a_forged_or_foreign_one(): void {
+        $now = 1790000000;
+        $t = EVC_Cash_Till_Rules::make_token(self::SECRET, self::SESSION, 12, $now);
+        $this->assertSame('ok', EVC_Cash_Till_Rules::token_state(self::SECRET, self::SESSION, 12, $t, $now));
+        $this->assertSame('ok', EVC_Cash_Till_Rules::token_state(self::SECRET, self::SESSION, 12, $t, $now + 180));
+        $this->assertSame('expired', EVC_Cash_Till_Rules::token_state(self::SECRET, self::SESSION, 12, $t, $now + 181));
+        $this->assertSame('expired', EVC_Cash_Till_Rules::token_state(self::SECRET, self::SESSION, 12, $t, $now + 100000));
+        $this->assertSame('invalid', EVC_Cash_Till_Rules::token_state(self::SECRET, self::SESSION, 13, $t, $now + 500), 'another customer is never «expired»');
+        $this->assertSame('invalid', EVC_Cash_Till_Rules::token_state(self::SECRET, 'ffffffffbbbbbbbbccccccccdddddddd', 12, $t, $now + 500), 'another session');
+        $this->assertSame('invalid', EVC_Cash_Till_Rules::token_state('other', self::SESSION, 12, $t, $now + 500), 'another key');
+        $this->assertSame('invalid', EVC_Cash_Till_Rules::token_state(self::SECRET, self::SESSION, 12, ($now + 500) . '.' . str_repeat('0', 32), $now + 900), 'forged mac');
+        $this->assertSame('invalid', EVC_Cash_Till_Rules::token_state(self::SECRET, self::SESSION, 12, 'x', $now));
+        $this->assertSame('invalid', EVC_Cash_Till_Rules::token_state(self::SECRET, self::SESSION, 12, null, $now));
+        $future = EVC_Cash_Till_Rules::make_token(self::SECRET, self::SESSION, 12, $now + 100000);
+        $this->assertSame('invalid', EVC_Cash_Till_Rules::token_state(self::SECRET, self::SESSION, 12, $future, $now), 'dated in the future');
+        $this->assertSame('invalid', EVC_Cash_Till_Rules::token_state('', self::SESSION, 12, $t, $now), 'no key never validates');
+    }
+
+    public function test_the_search_folding_ignores_case_accents_and_the_final_sigma(): void {
+        foreach (array('Παπαδοπουλος', 'ΠΑΠΑΔΟΠΟΥΛΟΣ', 'Παπαδόπουλος', 'παπαδοπούλος', '  Παπαδοπουλός ') as $v) {
+            $this->assertSame('παπαδοπουλοσ', EVC_Cash_Till_Rules::fold($v), $v);
+        }
+        $this->assertSame('παπαδοπουλου', EVC_Cash_Till_Rules::fold('Παπαδοπούλου'));
+        $this->assertSame('ιιυ', EVC_Cash_Till_Rules::fold('ΐϊΰ'));
+        $this->assertSame('', EVC_Cash_Till_Rules::fold('   '));
+    }
 }

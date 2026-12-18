@@ -15,7 +15,7 @@ export type CashScreen =
   | { screen: "home" }
   | { screen: "search"; busy: boolean; notice: CashNotice | null }
   | { screen: "results"; results: CashCustomer[]; busy: boolean; notice: CashNotice | null }
-  | { screen: "confirm"; stage: 1 | 2; name: string; amount: string; ref: string; token: string; busy: boolean; notice: CashNotice | null }
+  | { screen: "confirm"; stage: 1 | 2; name: string; email: string; amount: string; ref: string; token: string; busy: boolean; notice: CashNotice | null }
   | { screen: "done"; status: ActivateStatus | "unknown" };
 
 export interface CashFlowDeps {
@@ -27,6 +27,7 @@ export class CashFlow {
   private state: CashScreen = { screen: "home" };
   private readonly listeners = new Set<() => void>();
   private generation = 0;
+  private lastResults: CashCustomer[] = [];
   private working = false;
   private readonly unsubscribe: () => void;
   private readonly deps: CashFlowDeps;
@@ -105,6 +106,7 @@ export class CashFlow {
   async choose(ref: string): Promise<void> {
     const s = this.state;
     if (s.screen !== "results" || this.working || !this.ready()) return;
+    this.lastResults = s.results;
     const picked = s.results.find((c) => c.ref === ref);
     if (!picked || picked.state !== "ready") return;
     this.working = true;
@@ -115,7 +117,7 @@ export class CashFlow {
     this.working = false;
     if (r.status === "stale" || r.status === "auth_lost") return;
     if (r.status === "error") return this.patch({ ...s, busy: false, notice: CashFlow.noticeOf(r.error) });
-    if (r.value.kind === "ready") return this.go({ screen: "confirm", stage: 1, name: r.value.name, amount: r.value.amount, ref, token: r.value.token, busy: false, notice: null });
+    if (r.value.kind === "ready") return this.go({ screen: "confirm", stage: 1, name: r.value.name, email: r.value.email, amount: r.value.amount, ref, token: r.value.token, busy: false, notice: null });
     if (r.value.kind === "unavailable") return this.patch({ ...s, busy: false, notice: "unavailable" });
     this.go({ screen: "done", status: r.value.kind });
   }
@@ -140,6 +142,7 @@ export class CashFlow {
     if (r.status === "error") return this.go({ screen: "done", status: "unknown" });
     const v = r.value;
     if (v.kind === "done") return this.go({ screen: "done", status: v.status });
+    if (v.kind === "expired") return this.go({ screen: "results", results: this.lastResults, busy: false, notice: "expired" });
     if (v.kind === "unknown") return this.go({ screen: "done", status: "unknown" });
     this.patch({ ...s, busy: false, notice: v.kind });
   }

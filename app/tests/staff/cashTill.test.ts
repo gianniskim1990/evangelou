@@ -46,18 +46,20 @@ describe("STAGE-09 till: strict reply parsers", () => {
   });
 
   it("prepare: ready needs the name, the amount 20,00 and a well-formed token", () => {
-    assert.deepEqual(parsePrepare(200, { status: "ready", name: "Μαρία Κ.", amount: "20,00", token: TOKEN }), { kind: "ready", name: "Μαρία Κ.", amount: "20,00", token: TOKEN });
-    assert.equal(parsePrepare(200, { status: "ready", name: "Μαρία Κ.", amount: "25,00", token: TOKEN }), null, "the amount is fixed");
-    assert.equal(parsePrepare(200, { status: "ready", name: "Μαρία Κ.", amount: "20,00", token: "x" }), null);
-    assert.equal(parsePrepare(200, { status: "ready", name: "Μαρία Κ.", amount: "20,00" }), null);
+    assert.deepEqual(parsePrepare(200, { status: "ready", name: "Μαρία Κ.", email: "m***@g***.com", amount: "20,00", token: TOKEN }), { kind: "ready", name: "Μαρία Κ.", email: "m***@g***.com", amount: "20,00", token: TOKEN });
+    assert.equal(parsePrepare(200, { status: "ready", name: "Μαρία Κ.", email: "m***@g***.com", amount: "25,00", token: TOKEN }), null, "the amount is fixed");
+    assert.equal(parsePrepare(200, { status: "ready", name: "Μαρία Κ.", email: "m***@g***.com", amount: "20,00", token: "x" }), null);
+    assert.equal(parsePrepare(200, { status: "ready", name: "Μαρία Κ.", email: "m***@g***.com", amount: "20,00" }), null);
     for (const status of ["already_active", "open_order", "not_eligible"]) assert.deepEqual(parsePrepare(200, { status }), { kind: status });
     assert.equal(parsePrepare(200, { status: "already_active", token: TOKEN }), null);
     assert.deepEqual(parsePrepare(503, envelope("cash_unavailable")), { kind: "unavailable" });
     assert.equal(parsePrepare(200, { status: "activated" }), null);
   });
 
-  it("activate: the six statuses only", () => {
-    for (const status of ["activated", "already_active", "open_order", "not_eligible", "pending", "failed"]) assert.deepEqual(parseActivate(200, { status }), { kind: "done", status });
+  it("activate: the seven statuses only, and an expired confirmation is its own answer", () => {
+    assert.deepEqual(parseActivate(200, { status: "token_expired" }), { kind: "expired" });
+    assert.equal(parseActivate(200, { status: "token_expired", extra: 1 }), null);
+    for (const status of ["activated", "already_active", "open_order", "not_eligible", "pending", "manager_required", "failed"]) assert.deepEqual(parseActivate(200, { status }), { kind: "done", status });
     assert.equal(parseActivate(200, { status: "ready" }), null);
     assert.equal(parseActivate(200, { status: "activated", order: 5 }), null);
     assert.deepEqual(parseActivate(429, envelope("rate_limited")), { kind: "rate_limited" });
@@ -227,7 +229,7 @@ const screen = (h: ReturnType<typeof harness>): CashScreen => h.flow.getState();
 async function toFinalQuestion(h: ReturnType<typeof harness>) {
   h.flow.open();
   h.answers.search.push(ready);
-  h.answers.prepare.push({ kind: "ready", name: "Μαρία Κ.", amount: "20,00", token: TOKEN });
+  h.answers.prepare.push({ kind: "ready", name: "Μαρία Κ.", email: "m***@g***.com", amount: "20,00", token: TOKEN });
   await h.flow.search("maria");
   await h.flow.choose(REF);
   h.flow.firstConfirm();
@@ -249,7 +251,7 @@ describe("STAGE-09 till: the flow", () => {
     h.answers.search.push(ready);
     await h.flow.search("maria");
     assert.equal(screen(h).screen, "results");
-    h.answers.prepare.push({ kind: "ready", name: "Μαρία Κ.", amount: "20,00", token: TOKEN });
+    h.answers.prepare.push({ kind: "ready", name: "Μαρία Κ.", email: "m***@g***.com", amount: "20,00", token: TOKEN });
     await h.flow.choose(REF);
     const first = screen(h);
     assert.ok(first.screen === "confirm" && first.stage === 1);
@@ -317,7 +319,7 @@ describe("STAGE-09 till: the flow", () => {
     await g.flow.finalConfirm();
     const s = screen(g);
     assert.ok(s.screen === "confirm" && s.notice === "rate_limited" && !s.busy);
-    for (const status of ["already_active", "open_order", "not_eligible", "pending", "failed"] as const) {
+    for (const status of ["already_active", "open_order", "not_eligible", "pending", "manager_required", "failed"] as const) {
       const x = harness();
       await toFinalQuestion(x);
       x.answers.activate.push({ kind: "done", status });
@@ -360,7 +362,7 @@ describe("STAGE-09 till: the screens and their words", () => {
     assert.match(html, /Μαρία Κ\./);
     assert.match(html, /m\*\*\*@g\*\*\*\.com/);
     assert.match(html, /Έτοιμος για ενεργοποίηση/);
-    h.answers.prepare.push({ kind: "ready", name: "Μαρία Κ.", amount: "20,00", token: TOKEN });
+    h.answers.prepare.push({ kind: "ready", name: "Μαρία Κ.", email: "m***@g***.com", amount: "20,00", token: TOKEN });
     await h.flow.choose(REF);
     assert.match(render(h), /Εισπράξατε τα μετρητά;/);
     assert.match(render(h), /Εισπράχθηκαν 20 €/);
@@ -369,6 +371,43 @@ describe("STAGE-09 till: the screens and their words", () => {
     assert.match(render(h), /Τελική επιβεβαίωση/);
     assert.match(render(h), /Ναι, εισπράχθηκαν: ενεργοποίηση/);
     assert.match(render(h), /Από το ταμείο δεν γίνεται αναίρεση/);
+  });
+
+  it("an expired confirmation goes back to the chosen list with its own notice, and a fresh choice works", async () => {
+    const h = harness();
+    h.flow.open();
+    h.answers.search.push({ kind: "found", results: [{ ref: REF, name: "Μαρία Κ.", email: "m***@g***.com", state: "ready" }] });
+    await h.flow.search("maria");
+    h.answers.prepare.push({ kind: "ready", name: "Μαρία Κ.", email: "m***@g***.com", amount: "20,00", token: TOKEN });
+    await h.flow.choose(REF);
+    h.flow.firstConfirm();
+    h.answers.activate.push({ kind: "expired" });
+    await h.flow.finalConfirm();
+    const s = screen(h);
+    assert.ok(s.screen === "results" && s.notice === "expired" && s.results.length === 1 && !s.busy);
+    assert.match(render(h), /Η επιβεβαίωση έληξε/);
+    assert.doesNotMatch(render(h), /πρέπει να έχει λογαριασμό/);
+    h.answers.prepare.push({ kind: "ready", name: "Μαρία Κ.", email: "m***@g***.com", amount: "20,00", token: TOKEN });
+    await h.flow.choose(REF);
+    const again = screen(h);
+    assert.ok(again.screen === "confirm" && again.stage === 1, "a new first question, never a silent activation");
+  });
+
+  it("the confirm screens show the masked e-mail of the chosen customer", async () => {
+    const h = harness();
+    await toFinalQuestion(h);
+    assert.match(render(h), /m\*\*\*@g\*\*\*\.com/);
+  });
+
+  it("a manager follow-up is told apart from a pending one and never says it will start by itself", async () => {
+    const h = harness();
+    await toFinalQuestion(h);
+    h.answers.activate.push({ kind: "done", status: "manager_required" });
+    await h.flow.finalConfirm();
+    const html = render(h);
+    assert.match(html, /Χρειάζεται έλεγχο από τον υπεύθυνο/);
+    assert.match(html, /δεν ξεκίνησε/);
+    assert.doesNotMatch(html, /θα ξεκινήσει μέσα στα επόμενα λεπτά/);
   });
 
   it("an empty result tells staff the customer must register first from the phone", async () => {
@@ -383,7 +422,7 @@ describe("STAGE-09 till: the screens and their words", () => {
     const strings: string[] = [];
     const walk = (v: unknown) => {
       if (typeof v === "string") strings.push(v);
-      else if (typeof v === "function") strings.push((v as (a: string, b: string) => string)("{ΟΝΟΜΑ}", "{ΠΟΣΟ}"));
+      else if (typeof v === "function") strings.push((v as (a: string, b: string, c: string) => string)("{ΟΝΟΜΑ}", "{ΠΟΣΟ}", "{E-MAIL}"));
       else if (Array.isArray(v)) v.forEach(walk);
       else if (v && typeof v === "object") Object.values(v).forEach(walk);
     };
@@ -397,7 +436,7 @@ describe("STAGE-09 till: the screens and their words", () => {
       assert.doesNotMatch(t, /\p{Extended_Pictographic}/u, t);
       const withoutAllowed = t.replace(/e-mail/gi, "").replace(/QR/g, "");
       assert.doesNotMatch(withoutAllowed, /[A-Za-z]{3,}/, `no English word in «${t}»`);
-      const fixed = t.replace("{ΟΝΟΜΑ}", "").replace("{ΠΟΣΟ}", "");
+      const fixed = t.replace("{ΟΝΟΜΑ}", "").replace("{ΠΟΣΟ}", "").replace("{E-MAIL}", "");
       for (const piece of fixed.split(/Πελάτης: |Θα ξεκινήσει η συνδρομή του πελάτη | για | €\.| €|\. Ποσό: /).filter((x) => x.trim().length > 12)) {
         assert.ok(docs.includes(piece.trim()), `docs/cash-till.md carries «${piece.trim()}»`);
       }

@@ -923,7 +923,7 @@ final class EVC_Wc_Completion_Confirmer {
     private function completion_context(EVC_Bacs_Recovery_Facts $facts, WC_Order $order, int $actor): void {
         $facts->reissue_if_missing = true;
         $facts->replaceable_row_ref = null;
-        if ($this->till_problem($actor, $order, true) === null) {
+        if ($this->till_problem($actor, $order) === null) {
             // STAGE-09: ONLY an order that carries the keyed till-cash marker, confirmed for a restricted
             // staff account that holds the till capability. The shared account is refused everywhere else.
             $facts->actor_authorized = true;
@@ -1301,7 +1301,7 @@ final class EVC_Wc_Completion_Confirmer {
     }
 
     /** Why $actor's completion of THIS order is not a till-cash confirmation; null when it is. */
-    private function till_problem(int $actor, WC_Order $order, bool $quiet = false): ?string {
+    private function till_problem(int $actor, WC_Order $order): ?string {
         if (!class_exists('EVC_Cash_Till_Feature') || !EVC_Cash_Till_Feature::enabled()) {
             return 'till_cash_off';
         }

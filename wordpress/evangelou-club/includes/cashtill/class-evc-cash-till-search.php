@@ -8,6 +8,9 @@ defined('ABSPATH') || exit;
  * letter and a masked e-mail leaves this class.
  */
 final class EVC_Cash_Till_Search {
+    /** Rows read from the user meta table for one search (newest first); the matches are then checked in PHP. */
+    const CANDIDATE_ROWS = 400;
+
     public function __construct() {
         EVC_Cash_Till_Feature::assert_constructible(__CLASS__);
     }
@@ -25,9 +28,9 @@ final class EVC_Cash_Till_Search {
             $u = get_user_by('email', $query['value']);
             $users = $u instanceof WP_User ? array($u) : array();
         } elseif ($query['kind'] === EVC_Cash_Till_Rules::KIND_PHONE) {
-            $users = $this->by_meta('billing_phone', $query['value']);
+            $users = $this->by_meta('billing_phone', $query['value'], false);
         } elseif ($query['kind'] === EVC_Cash_Till_Rules::KIND_SURNAME) {
-            $users = $this->by_meta('last_name', $query['value']);
+            $users = $this->by_meta('last_name', $query['value'], true);
         }
         $out = array();
         foreach ($users as $u) {
@@ -46,24 +49,34 @@ final class EVC_Cash_Till_Search {
                 'name' => EVC_Cash_Till_Rules::short_name((string) get_user_meta($u->ID, 'first_name', true), (string) get_user_meta($u->ID, 'last_name', true)),
                 'email' => EVC_Cash_Till_Rules::mask_email((string) $u->user_email),
             );
-            if (count($out) >= EVC_Cash_Till_Rules::MAX_RESULTS) {
+            if (count($out) >= EVC_Cash_Till_Rules::MAX_CANDIDATES) {
                 break;
             }
         }
         return array_values($out);
     }
 
-    /** @return WP_User[] a bounded candidate list (the exact rule is re-checked in PHP) */
-    private function by_meta(string $key, string $value): array {
-        $q = new WP_User_Query(array(
-            'role' => 'customer',
-            'number' => 25,
-            'orderby' => 'ID',
-            'order' => 'ASC',
-            'meta_query' => array(array('key' => $key, 'value' => $value, 'compare' => 'LIKE')),
+    /**
+     * @param bool $prefix true = the value must START the stored text (surnames); false = it may appear inside (phones)
+     * @return WP_User[] a bounded candidate list, the NEWEST accounts first (the exact rule is re-checked in PHP)
+     */
+    private function by_meta(string $key, string $value, bool $prefix): array {
+        global $wpdb;
+        $like = ($prefix ? '' : '%') . $wpdb->esc_like($value) . '%';
+        $ids = $wpdb->get_col($wpdb->prepare(
+            "SELECT user_id FROM {$wpdb->usermeta} WHERE meta_key = %s AND meta_value LIKE %s ORDER BY user_id DESC LIMIT %d",
+            $key,
+            $like,
+            self::CANDIDATE_ROWS
         ));
-        $r = $q->get_results();
-        return is_array($r) ? $r : array();
+        $users = array();
+        foreach (is_array($ids) ? $ids : array() as $id) {
+            $u = get_userdata((int) $id);
+            if ($u instanceof WP_User) {
+                $users[] = $u;
+            }
+        }
+        return $users;
     }
 
     public static function phone_ends_with(string $stored, string $digits): bool {
@@ -72,8 +85,8 @@ final class EVC_Cash_Till_Search {
     }
 
     public static function surname_starts_with(string $stored, string $typed): bool {
-        $a = function_exists('mb_strtolower') ? mb_strtolower(trim($stored), 'UTF-8') : strtolower(trim($stored));
-        $b = function_exists('mb_strtolower') ? mb_strtolower(trim($typed), 'UTF-8') : strtolower(trim($typed));
+        $a = EVC_Cash_Till_Rules::fold($stored);
+        $b = EVC_Cash_Till_Rules::fold($typed);
         return $b !== '' && strpos($a, $b) === 0;
     }
 }
