@@ -75,6 +75,14 @@
         <testsuite name="wp-commerce-admin-tools">
             <directory>tests/wordpress/commerce-admin-tools</directory>
         </testsuite>
+        <!-- STAGE-09: cash at the till ON (EVC_TEST_CASH_TILL_FLAG=enabled + staff, customer, onboarding, completion flags), no commerce plugins. -->
+        <testsuite name="wp-cash-till">
+            <directory>tests/wordpress/cash-till</directory>
+        </testsuite>
+        <!-- STAGE-09: the same over the REAL commerce site (EVC_TEST_COMMERCE_PLUGINS, CI commerce job). -->
+        <testsuite name="wp-commerce-cash-till">
+            <directory>tests/wordpress/commerce-cash-till</directory>
+        </testsuite>
         <!-- STAGE-08 round 12: member push ON (EVC_TEST_PUSH_FLAG=enabled|auto + EVC_TEST_CUSTOMER_FLAG=enabled), test VAPID keys. -->
         <testsuite name="wp-push">
             <directory>tests/wordpress/push</directory>

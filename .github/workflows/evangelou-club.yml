@@ -227,6 +227,14 @@ jobs:
           if [ "$rc" -ne 0 ]; then php tests/bin/junit-annotations.php "$RUNNER_TEMP/onboarding-junit.xml" 40; fi
           exit $rc
 
+      - name: WordPress suite - cash at the till ON, no commerce plugins (STAGE-09, test environment only)
+        run: |
+          set +e
+          EVC_TEST_STAFF_FLAG=enabled EVC_TEST_CUSTOMER_FLAG=enabled EVC_TEST_ONBOARDING_FLAG=enabled EVC_TEST_WC_COMPLETION_FLAG=enabled EVC_TEST_CASH_TILL_FLAG=enabled vendor/bin/phpunit -c phpunit-wp.xml.dist --testsuite wp-cash-till --log-junit "$RUNNER_TEMP/cash-till-junit.xml"
+          rc=$?
+          if [ "$rc" -ne 0 ]; then php tests/bin/junit-annotations.php "$RUNNER_TEMP/cash-till-junit.xml" 40; fi
+          exit $rc
+
       - name: WordPress suite - Club admin pages ON (STAGE-08, test environment only)
         run: |
           set +e
@@ -362,6 +370,14 @@ jobs:
           EVC_TEST_STAFF_FLAG=disabled EVC_TEST_CUSTOMER_FLAG=enabled EVC_TEST_ONBOARDING_FLAG=enabled vendor/bin/phpunit -c phpunit-wp.xml.dist --testsuite wp-commerce-onboarding --log-junit "$RUNNER_TEMP/commerce-onboarding-junit.xml"
           rc=$?
           if [ "$rc" -ne 0 ]; then php tests/bin/junit-annotations.php "$RUNNER_TEMP/commerce-onboarding-junit.xml" 40; fi
+          exit $rc
+
+      - name: Commerce suite - cash at the till over the real stack (STAGE-09, staff + customer + onboarding + completion + cash flags ON)
+        run: |
+          set +e
+          EVC_TEST_STAFF_FLAG=enabled EVC_TEST_CUSTOMER_FLAG=enabled EVC_TEST_ONBOARDING_FLAG=enabled EVC_TEST_WC_COMPLETION_FLAG=enabled EVC_TEST_CASH_TILL_FLAG=enabled vendor/bin/phpunit -c phpunit-wp.xml.dist --testsuite wp-commerce-cash-till --log-junit "$RUNNER_TEMP/commerce-cash-till-junit.xml"
+          rc=$?
+          if [ "$rc" -ne 0 ]; then php tests/bin/junit-annotations.php "$RUNNER_TEMP/commerce-cash-till-junit.xml" 40; fi
           exit $rc
 
       - name: Commerce suite - readiness checks over the real stack (STAGE-08, admin pages ON)

@@ -33,7 +33,7 @@ define('EVC_CLUB_CASH_TILL_ENABLED', true);   // boolean true only; default OFF
 `EVC_CLUB_ONBOARDING_ENABLED` (the join flow, which itself needs the customer flag), and a configured commerce source
 and Club database (the same constants the completion path needs). Anything missing = nothing of the cash path is
 registered, constructed, hooked or shown, and the join flow and the till look exactly as before. The readiness page
-gets a row for the flag and one row per prerequisite (see «Readiness»).
+gets one row (see «Readiness»).
 
 The cash admin list (a submenu of the Club menu) additionally needs `EVC_CLUB_ADMIN_TOOLS_ENABLED` (the menu it hangs
 under); without it the activations still work and are audited, only the page is missing.
@@ -199,10 +199,13 @@ is listed in the **«Greek copy as shipped»** section at the end of this file.
 
 ## Readiness
 
-New rows (read-only, server section): `cash_till_flag` (the constant: off / on), and while it is on `cash_till_staff`
-(staff flag), `cash_till_completion` (the WooCommerce completion flag), `cash_till_onboarding` (the join flow),
-`cash_till_menu` (admin tools menu for the owner list). Each prerequisite row says in Greek what to switch on. With the
-constant off there is only the single «off» row (nothing else), like the other flags.
+One new read-only row, `flag_cash_till` («Μετρητά στο ταμείο (EVC_CLUB_CASH_TILL_ENABLED)»), at the end of the flags
+section of the readiness page: OFF while the constant is not defined, WRONG when it is defined but not the boolean
+`true`, WRONG when it is on but a prerequisite is missing (the Greek detail names which one: the till flag, the
+WooCommerce completion flag, the join flow with the customer page), OK when it is on and every prerequisite is on.
+The prerequisites are not separate rows: the detail text of this one row names what to switch on. The thank-you text
+(order-received page) is shown only while this feature is on; the read-only owner list (admin submenu) additionally
+needs the admin-tools flag, because it hangs under the Club menu that flag creates.
 
 ## Tests and mutants
 

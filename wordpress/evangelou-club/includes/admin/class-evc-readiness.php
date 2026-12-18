@@ -315,7 +315,34 @@ final class EVC_Readiness {
         if (defined(EVC_Onboarding_Feature::CONSTANT) && EVC_Onboarding_Feature::is_enabled_value(constant(EVC_Onboarding_Feature::CONSTANT)) && !EVC_Onboarding_Feature::enabled()) {
             $rows[3] = self::row('flag_onboarding', $rows[3]['label'], self::WRONG, 'Ενεργή, αλλά χρειάζεται και τη σελίδα μέλους (EVC_CLUB_CUSTOMER_ENABLED).');
         }
+        $rows[] = self::cash_till_row(defined(EVC_Cash_Till_Feature::CONSTANT), defined(EVC_Cash_Till_Feature::CONSTANT) ? constant(EVC_Cash_Till_Feature::CONSTANT) : null, EVC_Cash_Till_Feature::prerequisites());
         return $rows;
+    }
+
+    /** STAGE-09 (D35): the cash-at-the-till switch and, when it is on, every switch it stands on (Greek, no value printed). */
+    public static function cash_till_row(bool $defined, $value, array $prerequisites): array {
+        $label = 'Μετρητά στο ταμείο (EVC_CLUB_CASH_TILL_ENABLED)';
+        if (!$defined) {
+            return self::row('flag_cash_till', $label, self::OFF, 'Δεν έχει οριστεί.');
+        }
+        if (!EVC_Cash_Till_Feature::is_enabled_value($value)) {
+            return self::row('flag_cash_till', $label, self::WRONG, 'Ορίστηκε, αλλά όχι με την ακριβή τιμή που την ενεργοποιεί.');
+        }
+        $names = array(
+            'cash_till_staff' => 'το Ταμείο (EVC_CLUB_STAFF_ENABLED)',
+            'cash_till_completion' => 'την επιβεβαίωση πληρωμής από το WooCommerce (EVC_CLUB_WC_COMPLETION_ENABLED)',
+            'cash_till_onboarding' => 'την εγγραφή στο κατάστημα (EVC_CLUB_ONBOARDING_ENABLED) και τη σελίδα μέλους (EVC_CLUB_CUSTOMER_ENABLED)',
+        );
+        $missing = array();
+        foreach ($names as $key => $name) {
+            if (empty($prerequisites[$key])) {
+                $missing[] = $name;
+            }
+        }
+        if ($missing !== array()) {
+            return self::row('flag_cash_till', $label, self::WRONG, 'Ενεργή, αλλά χρειάζεται και: ' . implode(', ', $missing) . '.');
+        }
+        return self::row('flag_cash_till', $label, self::OK, 'Ενεργή.');
     }
 
     private static function flag(string $key, string $label, string $constant, callable $parser): array {

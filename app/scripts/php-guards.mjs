@@ -1914,7 +1914,6 @@ export const CASH_TILL_RULES = Object.freeze({
     "includes/staff/class-evc-rest-session-controller.php",
     "includes/onboarding/class-evc-rest-join-controller.php",
     "includes/onboarding/class-evc-onboarding-shell.php",
-    "includes/admin/class-evc-readiness.php",
   ],
   guardedFiles: [
     CASH_TILL_BOOTSTRAP,
@@ -2141,7 +2140,7 @@ export const READ_ONLY_STATIC_ALLOW = Object.freeze([
   "evc_club_qr_services::is_lookup_secret", "evc_qr_token::is_derivation_secret", "evc_staff_account_reader::accounts", "evc_staff_account_service::may_manage",
   "evc_staff_auth::is_disabled", "evc_staff_role::is_restricted_staff_account",
   // STAGE-09: the owner list of cash activations (read-only) refuses to be built while its flag is off.
-  "evc_cash_till_feature::assert_constructible",
+  "evc_cash_till_feature::assert_constructible", "evc_cash_till_feature::is_enabled_value", "evc_cash_till_feature::prerequisites",
   // Round 9 (D24): the readiness row «Καταγραφή προετοιμασίας καφέ» (pure catalogue check, reads nothing).
   "evc_club_prep_catalogue_authority::is_authorised",
   // Round 10 (LOW-1): the pure reader of the SHOW GRANTS lines the readiness row read (runs nothing itself).

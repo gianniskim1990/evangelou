@@ -85,6 +85,17 @@ if ($evc_onboarding_mode === 'enabled') {
     exit(1);
 }
 
+// STAGE-09: the cash-at-the-till constant, fixed per PHPUnit process: EVC_TEST_CASH_TILL_FLAG=enabled defines
+// EVC_CLUB_CASH_TILL_ENABLED as boolean true (the wp-cash-till and wp-commerce-cash-till suites, which also set the staff,
+// customer, onboarding and WooCommerce-completion flags); unset/disabled leaves it undefined (every other suite).
+$evc_cash_till_mode = getenv('EVC_TEST_CASH_TILL_FLAG');
+if ($evc_cash_till_mode === 'enabled') {
+    define('EVC_CLUB_CASH_TILL_ENABLED', true);
+} elseif ($evc_cash_till_mode !== false && $evc_cash_till_mode !== '' && $evc_cash_till_mode !== 'disabled') {
+    fwrite(STDERR, "EVC_TEST_CASH_TILL_FLAG must be enabled or disabled.\n");
+    exit(1);
+}
+
 // STAGE-08: the Club admin-pages constant, fixed per PHPUnit process: EVC_TEST_ADMIN_TOOLS_FLAG=enabled defines
 // EVC_CLUB_ADMIN_TOOLS_ENABLED as boolean true (the wp-admin-tools and wp-commerce-admin-tools suites); unset/disabled
 // leaves it undefined (every other suite).

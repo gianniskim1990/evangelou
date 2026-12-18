@@ -293,9 +293,28 @@ final class ReadinessTest extends EVC_WP_Test_Case {
             return null;
         })));
         $this->assertSame('ok', $rows['flag_admin_tools']['status']);
-        foreach (array('flag_customer', 'flag_staff', 'flag_redemption', 'flag_onboarding', 'flag_fluentcrm', 'flag_wc_completion', 'flag_migrations') as $key) {
+        foreach (array('flag_customer', 'flag_staff', 'flag_redemption', 'flag_onboarding', 'flag_fluentcrm', 'flag_wc_completion', 'flag_migrations', 'flag_cash_till') as $key) {
             $this->assertSame('off', $rows[$key]['status'], $key);
         }
+    }
+
+    /** STAGE-09 (D35): the cash-at-the-till switch names, in Greek, every switch it stands on. */
+    public function test_the_cash_till_row_is_off_wrong_or_ok_and_names_what_is_missing(): void {
+        $all = array('cash_till_staff' => true, 'cash_till_completion' => true, 'cash_till_onboarding' => true);
+        $off = EVC_Readiness::cash_till_row(false, null, $all);
+        $this->assertSame(array('flag_cash_till', 'off'), array($off['key'], $off['status']));
+        foreach (array('true', 1, 'yes', null, false) as $notTrue) {
+            $this->assertSame('wrong', EVC_Readiness::cash_till_row(true, $notTrue, $all)['status'], json_encode($notTrue));
+        }
+        $this->assertSame('ok', EVC_Readiness::cash_till_row(true, true, $all)['status']);
+        foreach (array('cash_till_staff' => 'EVC_CLUB_STAFF_ENABLED', 'cash_till_completion' => 'EVC_CLUB_WC_COMPLETION_ENABLED', 'cash_till_onboarding' => 'EVC_CLUB_ONBOARDING_ENABLED') as $key => $constant) {
+            $row = EVC_Readiness::cash_till_row(true, true, array_merge($all, array($key => false)));
+            $this->assertSame('wrong', $row['status'], $key);
+            $this->assertStringContainsString($constant, $row['detail'], $key);
+        }
+        $none = EVC_Readiness::cash_till_row(true, true, array());
+        $this->assertSame('wrong', $none['status']);
+        $this->assertStringNotContainsString('true', $none['detail'], 'no value is printed');
     }
 
     public function test_the_shop_terms_and_crm_without_configuration(): void {
