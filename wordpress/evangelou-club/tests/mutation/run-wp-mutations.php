@@ -2422,7 +2422,7 @@ $mutants = array(
         '        return $this->secret !== \'\' && ($this->confirmer)() instanceof EVC_Wc_Completion_Confirmer;', '        return true;',
         array('CashTillNoCommerceTest::test_the_service_is_not_ready_without_the_completion_path')),
     array('CT3-forged-token-accepted', 'commerce_cash_till', 'includes/cashtill/class-evc-cash-till-service.php',
-        '        if ($customer < 1 || !EVC_Cash_Till_Rules::token_valid($this->secret, $session_ref, $customer, $token, ($this->now)())) {', '        if ($customer < 1) {',
+        '        if ($token_state !== EVC_Cash_Till_Rules::TOKEN_OK) {', '        if (false) {',
         array('CashTillCommerceTest::test_a_ref_or_token_cannot_be_forged_or_replayed_across_sessions')),
     array('CT4-open-order-ignored', 'commerce_cash_till', 'includes/customer/class-evc-wc-completion-confirmer.php',
         '        return $open > 0 ? \'open_order\' : null;', '        return null;',
@@ -2454,9 +2454,41 @@ $mutants = array(
     array('CT14-search-not-rate-limited', 'commerce_cash_till', 'includes/cashtill/class-evc-cash-till-service.php',
         '        if (!$this->allow(self::SEARCH, $session_ref, self::SEARCH_MAX)) {', '        if (false) {',
         array('CashTillCommerceTest::test_a_search_that_is_too_short_is_refused_and_the_budget_is_limited')),
-    array('CT15-search-lists-more-than-five', 'commerce_cash_till', 'includes/cashtill/class-evc-cash-till-search.php',
-        '            if (count($out) >= EVC_Cash_Till_Rules::MAX_RESULTS) {', '            if (false) {',
+    array('CT15-search-lists-more-than-five', 'commerce_cash_till', 'includes/cashtill/class-evc-cash-till-service.php',
+        '        $results = array_slice(array_merge($ready, $others), 0, EVC_Cash_Till_Rules::MAX_RESULTS);', '        $results = array_merge($ready, $others);',
         array('CashTillCommerceTest::test_only_self_registered_customers_with_the_terms_are_found_and_at_most_five')),
+    array('CT10-hand-forged-marker-trusted', 'commerce_cash_till', 'includes/customer/class-evc-wc-completion-confirmer.php',
+        '            && hash_equals($this->till_marker($order_id, $customer), $meta);', '            && true;',
+        array('CashTillCommerceTest::test_a_hand_forged_cash_order_completed_by_a_manager_is_a_plain_order_confirmation')),
+    array('CT19-recovery-skips-the-till-recheck', 'commerce', 'includes/customer/class-evc-wc-completion-confirmer.php',
+        '        if ($this->till_problem($actor, $order) === null) {', '        if (true) {',
+        array('WcCompletionTest::test_a_staff_user_who_lost_the_right_before_the_recovery_stops_it_visibly')),
+    array('CT20-manager-followup-called-pending', 'cash_till', 'includes/cashtill/class-evc-cash-till-service.php',
+        '($r->followup !== null && strpos((string) $r->followup, EVC_Cash_Till_Rules::FOLLOWUP_OPEN_PREFIX) === 0)', '$r->followup !== null',
+        array('CashTillNoCommerceTest::test_a_followup_that_the_recovery_will_not_retry_is_never_called_pending')),
+    array('CT21-manager-followup-called-failed', 'cash_till', 'includes/cashtill/class-evc-cash-till-service.php',
+        "            return 'manager_required'; // taken", "            return 'failed'; // taken",
+        array('CashTillNoCommerceTest::test_a_followup_that_the_recovery_will_not_retry_is_never_called_pending')),
+    array('CT22-expired-confirmation-called-not-eligible', 'commerce_cash_till', 'includes/cashtill/class-evc-cash-till-service.php',
+        '        if ($token_state === EVC_Cash_Till_Rules::TOKEN_EXPIRED) {', '        if (false) {',
+        array('CashTillCommerceTest::test_an_expired_confirmation_gets_its_own_answer_and_creates_nothing')),
+    array('CT23-search-oldest-first', 'commerce_cash_till', 'includes/cashtill/class-evc-cash-till-search.php',
+        'ORDER BY user_id DESC LIMIT', 'ORDER BY user_id ASC LIMIT',
+        array('CashTillCommerceTest::test_the_surname_search_finds_the_newest_and_ignores_accents_and_case')),
+    array('CT24-search-does-not-fold-the-stored-surname', 'commerce_cash_till', 'includes/cashtill/class-evc-cash-till-search.php',
+        '        $a = EVC_Cash_Till_Rules::fold($stored);', '        $a = $stored;',
+        array('CashTillCommerceTest::test_the_surname_search_finds_the_newest_and_ignores_accents_and_case')),
+    array('CT25-deposit-text-on-a-finished-order', 'commerce_cash_till', 'includes/cashtill/class-evc-cash-till-thankyou.php',
+        "        if (!in_array((string) \$order->get_status(), array('pending', 'on-hold', 'processing'), true)) {", '        if (false) {',
+        array('CashTillCommerceTest::test_the_order_received_text_for_a_bank_transfer_club_order')),
+    array('CT26-constant-ignored-upgrade-site', 'cash_till_off', 'includes/cashtill/class-evc-cash-till-feature.php',
+        '        return defined(self::CONSTANT) && self::is_enabled_value(constant(self::CONSTANT))
+            && EVC_Staff_Feature::enabled()', '        return EVC_Staff_Feature::enabled()',
+        array('CashTillUpgradeOffTest::test_every_prerequisite_is_on_and_the_feature_is_still_off')),
+    array('CT27-constant-ignored-upgrade-site-real-stack', 'commerce_cash_till_off', 'includes/cashtill/class-evc-cash-till-feature.php',
+        '        return defined(self::CONSTANT) && self::is_enabled_value(constant(self::CONSTANT))
+            && EVC_Staff_Feature::enabled()', '        return EVC_Staff_Feature::enabled()',
+        array('CashTillUpgradeOffCommerceTest::test_no_cash_route_and_no_session_flag_with_the_real_stack')),
     array('CT16-owner-list-shows-unsigned-orders', 'commerce_cash_till', 'includes/cashtill/class-evc-cash-till-admin-page.php',
         '            if (!is_string($meta) || $meta === \'\' || !hash_equals($this->config->ref(EVC_Cash_Till_Rules::MARKER_NAMESPACE, $id . \':\' . $customer), $meta)) {', '            if (false) {',
         array('CashTillCommerceTest::test_a_forged_cash_order_is_not_trusted')),
@@ -2531,7 +2563,14 @@ function evc_wp_suite(string $root, string $mode, ?string $junit = null, ?string
     } elseif ($mode === 'commerce_cash_till') {
         // STAGE-09: the same over the real commerce site.
         $suite = 'wp-commerce-cash-till';
-        $env = array_merge(getenv(), array('EVC_TEST_STAFF_FLAG' => 'enabled', 'EVC_TEST_CUSTOMER_FLAG' => 'enabled', 'EVC_TEST_ONBOARDING_FLAG' => 'enabled', 'EVC_TEST_WC_COMPLETION_FLAG' => 'enabled', 'EVC_TEST_CASH_TILL_FLAG' => 'enabled'));
+        $env = array_merge(getenv(), array('EVC_TEST_STAFF_FLAG' => 'enabled', 'EVC_TEST_CUSTOMER_FLAG' => 'enabled', 'EVC_TEST_ONBOARDING_FLAG' => 'enabled', 'EVC_TEST_WC_COMPLETION_FLAG' => 'enabled', 'EVC_TEST_CASH_TILL_FLAG' => 'enabled', 'EVC_TEST_CLUB_REDEMPTION_FLAG' => 'enabled'));
+    } elseif ($mode === 'cash_till_off') {
+        // STAGE-09 fix round (M4): an upgraded site, every prerequisite ON, the cash constant UNDEFINED.
+        $suite = 'wp-cash-till-off';
+        $env = array_merge(getenv(), array('EVC_TEST_STAFF_FLAG' => 'enabled', 'EVC_TEST_CUSTOMER_FLAG' => 'enabled', 'EVC_TEST_ONBOARDING_FLAG' => 'enabled', 'EVC_TEST_WC_COMPLETION_FLAG' => 'enabled'));
+    } elseif ($mode === 'commerce_cash_till_off') {
+        $suite = 'wp-commerce-cash-till-off';
+        $env = array_merge(getenv(), array('EVC_TEST_STAFF_FLAG' => 'enabled', 'EVC_TEST_CUSTOMER_FLAG' => 'enabled', 'EVC_TEST_ONBOARDING_FLAG' => 'enabled', 'EVC_TEST_WC_COMPLETION_FLAG' => 'enabled'));
     } elseif ($mode === 'push') {
         // STAGE-08 round 12: customer flag ON + EVC_CLUB_PUSH_ENABLED = true with the TEST-ONLY VAPID keys, no commerce plugins.
         $suite = 'wp-push';
@@ -2564,7 +2603,7 @@ function evc_wp_suite(string $root, string $mode, ?string $junit = null, ?string
 // commerce mutants, which need the real plugins (EVC_TEST_COMMERCE_PLUGINS) and their own CI job.
 $evc_commerce_only = in_array('--mode=commerce', $argv, true);
 $mutants = array_values(array_filter($mutants, function ($m) use ($evc_commerce_only) {
-    return in_array($m[1], array('commerce', 'commerce_on', 'commerce_redeem', 'commerce_fluentcrm', 'commerce_onboarding', 'commerce_admin_tools', 'commerce_cash_till'), true) === $evc_commerce_only;
+    return in_array($m[1], array('commerce', 'commerce_on', 'commerce_redeem', 'commerce_fluentcrm', 'commerce_onboarding', 'commerce_admin_tools', 'commerce_cash_till', 'commerce_cash_till_off'), true) === $evc_commerce_only;
 }));
 if ($evc_commerce_only && (string) getenv('EVC_TEST_COMMERCE_PLUGINS') === '') {
     fwrite(STDERR, "ABORT: --mode=commerce needs EVC_TEST_COMMERCE_PLUGINS.\n");
@@ -2576,7 +2615,7 @@ foreach ($mutants as $m) {
     $touched[$root . '/' . $m[2]] = hash_file('sha256', $root . '/' . $m[2]);
 }
 
-foreach ($evc_commerce_only ? array('commerce', 'commerce_on', 'commerce_redeem', 'commerce_fluentcrm', 'commerce_onboarding', 'commerce_admin_tools', 'commerce_cash_till') : array('disabled', 'enabled', 'customer', 'migrations', 'redemption', 'fluentcrm', 'onboarding', 'admin_tools', 'push', 'cash_till') as $mode) {
+foreach ($evc_commerce_only ? array('commerce', 'commerce_on', 'commerce_redeem', 'commerce_fluentcrm', 'commerce_onboarding', 'commerce_admin_tools', 'commerce_cash_till', 'commerce_cash_till_off') : array('disabled', 'enabled', 'customer', 'migrations', 'redemption', 'fluentcrm', 'onboarding', 'admin_tools', 'push', 'cash_till', 'cash_till_off') as $mode) {
     echo "Baseline ($mode)...\n";
     if (evc_wp_suite($root, $mode) !== 0) {
         fwrite(STDERR, "ABORT: baseline WordPress suite ($mode) is not green.\n");

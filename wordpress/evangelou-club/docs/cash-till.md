@@ -49,31 +49,50 @@ The existing guards apply: a member who is already active, pending or unverified
 to the member area instead (the same `next_step()` as the checkout). A customer without accepted terms is sent to the
 terms step. With the constant off, the route does not exist and the offer step is unchanged.
 
-The WooCommerce order-received page of a Club order shows the bank-transfer next steps (always, with onboarding on;
-also without the cash constant): what to pay and where to look for the bank details, that the subscription starts only
-after the shop confirms the deposit (not instantly), and that the app says «no active subscription» until then.
+The WooCommerce order-received page of a Club order shows the bank-transfer next steps, **only while the cash constant
+is on** (the note is registered only then; with the constant off the page is exactly as before): what to pay and where
+to look for the bank details, and that the subscription starts only after the shop confirms the deposit (not
+instantly). It appears only while the order is **pending, on hold or processing** (never for a completed, cancelled,
+refunded or failed order, and never for the cash orders the till creates). The hook is `woocommerce_thankyou`: in
+WooCommerce 11.2.1 it fires in the classic `thankyou.php` and, in the Block Checkout order-confirmation, inside the
+default «Additional information» block (`AdditionalInformation.php`). So it works in both, as long as the shop's
+order-confirmation template keeps that block; a custom template without it hides the note (to verify on the staging
+site, see go-live.md).
 
 ## What the tablet can do (and cannot)
 
 A new card on the till home, **«Νέα συνδρομή με μετρητά»**, only when `GET /session` reports `features.cash_till: true`
 (the constant on and every prerequisite ready). The flow:
 
-1. **Search** (`POST /till/cash/search`, body `{"q": "…"}`): by **e-mail** (the whole address), **phone** (WooCommerce
-   billing phone, digits, at least 7) or **surname** (at least 3 letters, prefix match). At most **5** results, rate
-   limited per tablet session (30 searches / 5 minutes, then 429) and in total. Only customers who **registered
+1. **Search** (`POST /till/cash/search`, body `{"query": "…"}`): by **e-mail** (the whole address), **phone** (WooCommerce
+   billing phone, digits, at least 8) or **surname** (at least 3 letters). The surname is a **prefix** match, with
+   accents, case and the final sigma ignored on both sides (typing «Παπαδοπουλος» finds «Παπαδόπουλος»; «πουλος» finds
+   nothing). The database reads at most 25 candidates, **newest account first**, and the PHP rule is the authoritative
+   check (the SQL `LIKE` only narrows the candidates and relies on the WordPress accent-insensitive collation). The
+   answer lists the customers who are **ready first**, then the others, at most **5** in all. Rate limits: see
+   «Limits» below. Only customers who **registered
    themselves and accepted the current terms** appear (a WordPress user with the WooCommerce `customer` role and the
    current `_evc_club_terms` acceptance; never staff, administrators, shop managers). A result carries only: an opaque
    reference (user id + keyed HMAC bound to this tablet session), the first name + the first letter of the surname, a
    **masked e-mail** (`m***@g***.com`), and a status (`ready`, `already_active`, `open_order`). No phone, no full
-   surname, no address, no order data, no user id the client can reuse in another session.
-2. **Prepare** (`POST /till/cash/prepare`, `{"ref": "…"}`): re-checks the customer, answers name, **«20,00 €»** and a
-   short-lived (3 minutes) confirmation token bound to this session and this customer. Nothing is created.
+   surname, no address, no order data. The reference does contain the customer's WordPress user id, so the tablet
+   can read it, but the server accepts it only together with the keyed HMAC that is bound to this tablet session: it
+   cannot be guessed, changed or reused in another session.
+2. **Prepare** (`POST /till/cash/prepare`, `{"ref": "…"}`): re-checks the customer, answers name, the masked e-mail,
+   **«20,00 €»** and a short-lived (3 minutes) confirmation token bound to this session and this customer. Nothing is
+   created. The confirm screen shows the name and the masked e-mail, so the staff member can tell two customers with
+   the same name apart.
 3. The screen shows the customer and the amount. The staff member presses **«Εισπράχθηκαν 20 €»**; the tablet then
    shows a **second, explicit step** («Ναι, εισπράχθηκαν — ενεργοποίηση» / «Όχι, πίσω»).
 4. **Activate** (`POST /till/cash/activate`, `{"ref":"…","token":"…"}`): the server **requires the token of step 2**
    (so a single stray request never activates anything), re-checks everything, then runs the trusted machinery below.
    Answers: `activated`, `already_active` (the double-click / retry answer: **no second order, no second month**),
-   `open_order`, `not_eligible`, `pending` (finished by the recovery step, do not retry), `failed`, 429, 503.
+   `open_order`, `not_eligible`, `token_expired` (the 3-minute confirmation ran out: the tablet goes back to the
+   results with «η επιβεβαίωση έληξε», creates nothing and is not audited), `pending` (the payment is recorded and the
+   recovery step is still retrying: do not activate again), `manager_required` (the payment is recorded but the
+   recovery step stopped for good: the manager must act, the tablet says so), `failed` (stopped **before** anything
+   was claimed), 429, 503. A `pending` answer is given only for a follow-up that starts with `open:` (the retry list of
+   the recovery step); any other follow-up (`manager:...`) is `manager_required`.
 
 There is **no** reversal, refund, cancellation, edit or list on the tablet, and no way to create an account, accept terms,
 change a price, pick another product or another amount. The tablet cannot confirm a bank-transfer order, cannot complete
@@ -109,9 +128,21 @@ An activation REUSES the STAGE-03D completion path; it adds no second way to gra
      on the recorded confirmation, not on who clicked).
 3. If the pipeline cannot finish now (lock lost, Club DB down, ...): the order stays «Ολοκληρωμένη» with its claim open and
    the **15-minute recovery step finishes it** (the tablet is told «pending, do not retry»; a retry is refused because
-   the order is open). If it fails for a reason that will not clear (a conflict, a refusal): the order is **cancelled**
-   with a private note, nothing is issued, the card is untouched and the staff member can try again (the answer is
-   `failed`).
+   the order is open). If it fails for a reason that will not clear **before** the payment claim (a conflict, a refusal
+   at the start): the order is **cancelled** with a private note, nothing is issued, the card is untouched and the staff
+   member can try again (the answer is `failed`). If it stops for good **after** the claim, the order is **not**
+   cancelled (the money was taken): it keeps a `manager:` follow-up, the tablet answers `manager_required`, the owner
+   list shows the row with **«χρειάζεται έλεγχο»**, and the administrator decides in WooCommerce (finish or reverse).
+
+#### An order left in the middle (orphan pending order)
+
+The till creates the order as pending and completes it a moment later. If PHP dies (fatal error, timeout, power cut)
+between those two steps, a pending cash order remains: the customer is then blocked as `open_order` (the search shows
+it), the tablet may have said «unknown», and the owner list marks the row «χρειάζεται έλεγχο: η παραγγελία έμεινε στη
+μέση». Nothing is activated and nothing is charged. The administrator opens the order in WooCommerce and either
+**cancels** it (the customer is free again, the shop can repeat the cash activation) or, if the cash was really taken,
+**completes it as an administrator** (an ordinary order confirmation, as for a bank transfer). There is no automatic
+sweep, on purpose: cancelling a pending order automatically could race a slow request that is about to complete it.
 
 ### Authority and evidence (what is recorded where)
 
@@ -156,10 +187,18 @@ not re-trusted (same rule as the bank-transfer recovery).
   `evc_club_cash_till_audit` (newest 300 entries, each: UTC time, one-way tablet-session reference, customer WordPress
   id, order id, outcome, reason code; no name, e-mail, phone or password; appended under a MySQL named lock so
   concurrent writers do not lose entries). Searches are rate limited but not individually logged (a counter only).
+- **(b2) Limits (exact).** Per tablet session (one login of the till account): **30 searches and 10 activations per 5
+  minutes**, then 429. Every new login starts a new budget. There is **no total and no daily cap and no alert**: anyone
+  who knows the till password can keep searching in 5-minute steps. This is a known, accepted limit (owner question 6).
+  The counters are options named `evc_ct_rl_<bucket>_<hash>` (one row per bucket and tablet session, 24 hex digits of
+  the session hash, no personal data); they are small, overwritten in place and never cleaned automatically (one row
+  per login that used the feature). Deleting them is harmless.
 - **(c) Owner list.** A read-only submenu **«Μετρητά στο ταμείο»** under the Club menu (capability `evc_manage_club`
   with `manage_options`, never the staff role; a read-only page: no form, no POST, no action) listing the latest
-  cash activations: date, customer (name + e-mail as the shop admin already sees them in WooCommerce), order number
-  (a link to the order), amount, and the order status. Its source is the WooCommerce orders that carry a **verified**
+  cash activations: date, customer (the name only), order number (a link to the order), amount, the order status and,
+  where something is wrong, a line «χρειάζεται έλεγχο» (a manager follow-up, or an order that is still pending / on
+  hold / processing / failed). A second table shows the audit option with the outcomes in Greek (an unknown code shows
+  «Άγνωστο»). Its source is the WooCommerce orders that carry a **verified**
   cash marker, so it reconciles with the revenue and the till; a cancelled / refunded order shows its status.
 - **(d) Reversal only by an administrator, from WordPress.** A mistake (cash not really received, wrong customer) is
   undone by cancelling or refunding that order in the WooCommerce admin (**«Ακυρωμένη»** / full refund), which the
@@ -209,7 +248,10 @@ needs the admin-tools flag, because it hangs under the Club menu that flag creat
 
 ## Tests and mutants
 
-See `memory.md` «STAGE-09». Unit: pure rules (search normalisation, masking, tokens, copy). WordPress suites:
+See `memory.md` «STAGE-09». Unit: pure rules (search normalisation, folding, masking, tokens, copy). WordPress suites
+`wp-cash-till-off` and `wp-commerce-cash-till-off` (the **upgrade** proof: staff, customer, onboarding and completion
+all on, the cash constant undefined: no route, no menu, no hook, no session flag, no join cash option, no thank-you
+note, the classes refuse to be built; a mutant that ignores the constant is killed there). WordPress suites:
 `wp-cash-till` (constant on, no commerce plugins: routes, permissions, search, privacy, rate limit, audit, admin page,
 join route, thank-you page, constant-off proofs) and `wp-commerce-cash-till` (the real WooCommerce / PMPro stack, both
 order storages: the full activation, idempotency, race, recovery, reversal, and the proof that the shared staff account
@@ -228,6 +270,10 @@ Packager rules (php-guards) pin who may construct what.
 4. **A distinct `till_cash` authority in the Club DB** needs migration 006 (see «Deviation»).
 5. **Tax / fees.** If the shop adds tax or a fee to the Club product, the 20.00 total check fails and the activation is
    refused (`failed`), exactly like the bank-transfer path.
+6. **Search limits.** Today: 30 searches and 10 activations per 5 minutes per tablet session, a fresh budget per login,
+   no daily cap and no alert. Does the owner want a daily cap or an alert for unusual use? (A decision; not built.)
+7. **An order left in the middle** (see «An order left in the middle»): documented, with a manual step for the
+   administrator; an automatic sweep is deliberately not built.
 
 ## Greek copy as shipped
 

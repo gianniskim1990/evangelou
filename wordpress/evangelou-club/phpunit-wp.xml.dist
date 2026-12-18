@@ -83,6 +83,14 @@
         <testsuite name="wp-commerce-cash-till">
             <directory>tests/wordpress/commerce-cash-till</directory>
         </testsuite>
+        <!-- STAGE-09 fix round: an upgraded site (every prerequisite ON, the cash constant UNDEFINED), no commerce plugins. -->
+        <testsuite name="wp-cash-till-off">
+            <directory>tests/wordpress/cash-till-off</directory>
+        </testsuite>
+        <!-- STAGE-09 fix round: the same over the REAL commerce site. -->
+        <testsuite name="wp-commerce-cash-till-off">
+            <directory>tests/wordpress/commerce-cash-till-off</directory>
+        </testsuite>
         <!-- STAGE-08 round 12: member push ON (EVC_TEST_PUSH_FLAG=enabled|auto + EVC_TEST_CUSTOMER_FLAG=enabled), test VAPID keys. -->
         <testsuite name="wp-push">
             <directory>tests/wordpress/push</directory>

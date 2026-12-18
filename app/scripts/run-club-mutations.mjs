@@ -4120,6 +4120,30 @@ const mutants = [
     replace: "if (!isRecord(r)) return null;",
   },
   {
+    id: "CT-A5-expired-confirmation-is-an-unknown-answer",
+    file: "staff/cash/cashApi.ts",
+    search: "  if (s === \"token_expired\") return { kind: \"expired\" };\n",
+    replace: "",
+  },
+  {
+    id: "CT-A6-manager-required-status-not-understood",
+    file: "staff/cash/cashApi.ts",
+    search: " || s === \"manager_required\"",
+    replace: "",
+  },
+  {
+    id: "CT-A7-prepare-without-the-masked-email-accepted",
+    file: "staff/cash/cashApi.ts",
+    search: "keysAre(body, [\"status\", \"name\", \"email\", \"amount\", \"token\"])",
+    replace: "keysAre(body, [\"status\", \"name\", \"amount\", \"token\"])",
+  },
+  {
+    id: "CT-F7-expired-confirmation-shows-no-expired-notice",
+    file: "staff/cash/cashFlow.ts",
+    search: "busy: false, notice: \"expired\" });",
+    replace: "busy: false, notice: \"error\" });",
+  },
+  {
     id: "CT-J1-cash-flag-needs-no-exact-true",
     file: "customer/joinConfig.ts",
     search: "d.cash === true",

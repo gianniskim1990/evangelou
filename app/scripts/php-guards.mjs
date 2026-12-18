@@ -1883,7 +1883,7 @@ export function selfTest() {
 // B. cashTillProblemsFor():
 //    - the ONLY entry of the till-cash machinery is EVC_Wc_Completion_Confirmer::confirm_till_cash(): it is named (as an
 //      identifier or inside a string) only in the confirmer (its definition) and in the service, where its single call
-//      sits inside activate() AFTER the confirmation token was checked (token_valid); till_cash_blocker() likewise;
+//      sits inside activate() AFTER the confirmation token was checked (token_valid / token_state); till_cash_blocker() likewise;
 //    - the old actor rule is untouched: the confirmer still ends actor_problem() with 'club_staff_account' (the shared
 //      account stays refused for every other path);
 //    - the till routes never use __return_true as a permission, and the controller authorises with the till capability
@@ -1946,7 +1946,7 @@ export function cashTillProblemsFor(path, src, rules = CASH_TILL_RULES) {
     if (tk.t === "id" && v === "confirm_till_cash" && path === rules.serviceFile && tokens[k - 1]?.v === "->") {
       if (!inside(bodies, "activate", k)) problems.push(`${path}: confirm_till_cash() called outside activate()`);
       const body = bodies.activate;
-      const guarded = body && tokens.slice(0, k).some((t, j) => j > body.start && t.t === "id" && t.v.toLowerCase() === "token_valid");
+      const guarded = body && tokens.slice(0, k).some((t, j) => j > body.start && t.t === "id" && (t.v.toLowerCase() === "token_valid" || t.v.toLowerCase() === "token_state"));
       if (!guarded) problems.push(`${path}: confirm_till_cash() is not preceded by the confirmation token check (token_valid) in activate()`);
     }
   });

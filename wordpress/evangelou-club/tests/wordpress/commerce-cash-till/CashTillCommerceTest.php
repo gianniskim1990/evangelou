@@ -10,6 +10,9 @@ final class CashTillCommerceTest extends EVC_WP_Test_Case {
     const SEARCH = '/evangelou-club/v1/till/cash/search';
     const PREPARE = '/evangelou-club/v1/till/cash/prepare';
     const ACTIVATE = '/evangelou-club/v1/till/cash/activate';
+    const LOOKUP = '/evangelou-club/v1/members/lookup';
+    const ME = '/evangelou-club-customer/v1/me';
+    const QR = '/evangelou-club-customer/v1/me/qr';
 
     /** @var EVC_Wc_Completion_Confirmer */
     private $confirmer;
@@ -123,6 +126,55 @@ final class CashTillCommerceTest extends EVC_WP_Test_Case {
         $db->set_prefix($GLOBALS['wpdb']->prefix);
         $this->connections[] = $db;
         return $db;
+    }
+
+    /** The member's QR from the shipped customer backend (real constants). */
+    private function issue_qr(int $customer, EVC_Fixed_Clock $clock): string {
+        $backend = new EVC_Customer_Qr_Backend(function () {
+            return array('customer' => true) + EVC_Customer_Qr_Backend::constants();
+        }, null, $clock);
+        $r = $backend->issue($customer);
+        $this->assertSame('issued', $r['result'], (string) $backend->last_reason());
+        return $r['token'];
+    }
+
+    private function scan(EVC_Fixed_Clock $clock, string $token): WP_REST_Response {
+        (new EVC_Rest_Lookup_Controller(new EVC_Club_Lookup_Backend(null, null, $clock)))->register_routes(true);
+        $this->use_session($this->staff, $this->session_token(), null);
+        return $this->rest('POST', self::LOOKUP, array('method' => 'qr', 'qr_token' => $token), $this->nonce());
+    }
+
+    private function redeem(EVC_Fixed_Clock $clock, string $member): WP_REST_Response {
+        (new EVC_Rest_Redeem_Controller(new EVC_Club_Redemption_Backend(new EVC_Approved_Coffee_Catalogue_Source(), null, null, $clock)))->register_routes(true);
+        $this->use_session($this->staff, $this->session_token(), null);
+        return $this->rest('POST', $this->redeem_route($member), array('request_id' => self::uuid4(), 'coffee_code' => 'espresso'), $this->nonce());
+    }
+
+    private function complete_as(int $user, int $order_id): void {
+        if (!class_exists('WP_Screen')) {
+            require_once ABSPATH . 'wp-admin/includes/class-wp-screen.php';
+        }
+        wp_set_current_user($user);
+        $GLOBALS['current_screen'] = WP_Screen::get('dashboard');
+        $action = (\Automattic\WooCommerce\Utilities\OrderUtil::custom_orders_table_usage_is_enabled() ? 'update-order_' : 'update-post_') . $order_id;
+        $_REQUEST['_wpnonce'] = wp_create_nonce($action);
+        try {
+            $this->assertSame(1, check_admin_referer($action));
+            wc_get_order($order_id)->update_status('completed', '', true);
+        } finally {
+            unset($GLOBALS['current_screen'], $_REQUEST['_wpnonce']);
+            wp_set_current_user(0);
+        }
+    }
+
+    /** A customer's bearer reading of /me and /me/qr (state words only). */
+    private function card(int $customer): array {
+        $this->login_as($customer);
+        $me = $this->rest('GET', self::ME, null, $this->nonce());
+        $qr = $this->rest('GET', self::QR, null, $this->nonce());
+        $out = array('me' => $me->get_status() === 200 ? $me->get_data()['membership']['state'] : 'http' . $me->get_status(), 'qr' => $qr->get_status() === 200 ? $qr->get_data()['qr']['state'] : 'http' . $qr->get_status());
+        $this->use_session($this->staff, $this->session_token(), null);
+        return $out;
     }
 
     // ---- the happy path -----------------------------------------------------------------------------
@@ -382,6 +434,13 @@ final class CashTillCommerceTest extends EVC_WP_Test_Case {
         $customer = $this->customer();
         $this->assertSame('activated', $this->activate($this->prepared($customer))->get_data()['status']);
         $order = $this->orders($customer)[0];
+        $member = $this->club()->fetch_one('SELECT member_public_id FROM evc_members WHERE wp_user_id = ?', array($customer))['member_public_id'];
+        $clock = new EVC_Fixed_Clock(gmdate('Y-m-d\TH:i:s\Z', time() + 60));
+        $token = $this->issue_qr($customer, new EVC_Fixed_Clock(gmdate('Y-m-d\TH:i:s\Z')));
+        $before = $this->card($customer);
+        $this->assertSame('active', $before['me']);
+        $this->assertSame('active', $this->scan($clock, $token)->get_data()['status'], 'the card works before the reversal');
+
         $admin = $this->create_user_with_role('administrator');
         wp_set_current_user($admin);
         wc_get_order($order->get_id())->update_status('cancelled');
@@ -390,6 +449,110 @@ final class CashTillCommerceTest extends EVC_WP_Test_Case {
         $this->assertNotNull($c);
         $this->assertSame(EVC_Wc_Completion_Result::CORRECTED, $c->outcome, (string) $c->reason);
         $this->assertNotEmpty($this->club()->fetch_all('SELECT movement_id FROM evc_pay_corrections WHERE movement_id IN (SELECT movement_id FROM evc_pay_movements WHERE wp_user_id = ?)', array($customer)), 'the correction is recorded in the Club');
+
+        $after = $this->card($customer);
+        $this->assertNotSame('active', $after['me'], 'the member area no longer says active');
+        $this->assertNotSame($before['qr'], $after['qr'], 'the card QR state changed');
+        $scan = $this->scan($clock, $token);
+        $this->assertSame(200, $scan->get_status());
+        $this->assertSame('inactive', $scan->get_data()['status'], 'the till scan reads «not active»');
+        $this->assertEnvelope($this->redeem($clock, $member), 409, 'membership_inactive');
+    }
+
+    public function test_an_expired_confirmation_gets_its_own_answer_and_creates_nothing(): void {
+        $customer = $this->customer();
+        $p = $this->prepared($customer);
+        $secret = EVC_Cash_Till_Rules::derive_secret(wp_salt('auth'));
+        $old = EVC_Cash_Till_Rules::make_token($secret, EVC_Staff_Session::session_ref($this->session_token()), $customer, time() - 1000);
+        $r = $this->activate(array('ref' => $p['ref'], 'token' => $old));
+        $this->assertSame(array('status' => 'token_expired'), $r->get_data());
+        $this->assertSame(array(), $this->orders($customer));
+        $this->assertSame(array(), get_option(EVC_Cash_Till_Audit::OPTION, array()), 'an expired confirmation is not an activation attempt');
+        // A token of another customer is NOT «expired»: it is simply refused.
+        $other = $this->customer();
+        $foreign = EVC_Cash_Till_Rules::make_token($secret, EVC_Staff_Session::session_ref($this->session_token()), $other, time() - 1000);
+        $this->assertSame('not_eligible', $this->activate(array('ref' => $p['ref'], 'token' => $foreign))->get_data()['status']);
+    }
+
+    public function test_the_surname_search_finds_the_newest_and_ignores_accents_and_case(): void {
+        for ($i = 0; $i < 30; $i++) {
+            $this->customer('Παπαδάκης');
+        }
+        $newest = $this->customer('Παπαδόπουλος');
+        $this->assertGreaterThan(0, $newest);
+        $r = $this->till(self::SEARCH, array('query' => 'Παπα'));
+        $this->assertSame(200, $r->get_status());
+        $rows = $r->get_data()['results'];
+        $this->assertCount(5, $rows, 'never more than five');
+        $this->assertSame('Μαρία Π.', $rows[0]['name']);
+        foreach (array('Παπαδοπουλος', 'ΠΑΠΑΔΟΠΟΥΛΟΣ', 'παπαδόπουλος') as $typed) {
+            $found = $this->till(self::SEARCH, array('query' => $typed))->get_data()['results'];
+            $this->assertCount(1, $found, $typed);
+            $prepared = $this->till(self::PREPARE, array('ref' => $found[0]['ref']))->get_data();
+            $this->assertSame('ready', $prepared['status']);
+        }
+        $this->assertCount(0, $this->till(self::SEARCH, array('query' => 'πουλος'))->get_data()['results'], 'a prefix, never a part of the surname');
+    }
+
+    public function test_the_owner_list_flags_a_manager_followup_and_shows_greek_outcomes(): void {
+        $this->setExpectedDeprecated('pmprommpu_addMembershipLevel');
+        $customer = $this->customer();
+        $this->assertSame('activated', $this->activate($this->prepared($customer))->get_data()['status']);
+        $order = $this->orders($customer)[0];
+        $rows = $this->cash['page']->rows();
+        $this->assertSame('', $rows[0]['check'], 'a clean activation is not flagged');
+        $o = wc_get_order($order->get_id());
+        $o->update_meta_data(EVC_Cash_Till_Rules::FOLLOWUP_META, 'manager:order_changed');
+        $o->save();
+        $rows = $this->cash['page']->rows();
+        $this->assertSame(EVC_Cash_Till_Copy::ADMIN_NEEDS_CHECK, $rows[0]['check']);
+        $admin = $this->create_user_with_role('administrator');
+        get_userdata($admin)->add_cap(EVC_Staff_Role::CAP_MANAGE);
+        wp_set_current_user($admin);
+        ob_start();
+        $this->cash['page']->render();
+        $html = (string) ob_get_clean();
+        $this->assertStringContainsString(EVC_Cash_Till_Copy::ADMIN_NEEDS_CHECK, $html);
+        $this->assertStringContainsString(EVC_Cash_Till_Copy::OUTCOME_ACTIVATED, $html);
+        $this->assertStringNotContainsString('>activated<', $html, 'no raw English outcome code');
+    }
+
+    public function test_a_stale_pending_cash_order_is_flagged_for_the_owner(): void {
+        $customer = $this->customer();
+        // The order an interrupted run would leave behind: created by the path, signed, still pending.
+        $order = wc_create_order(array('customer_id' => $customer, 'created_via' => EVC_Cash_Till_Rules::CREATED_VIA, 'status' => 'pending'));
+        $order->add_product(wc_get_product(EVC_TEST_CLUB_PRODUCT), 1);
+        $order->set_payment_method('bacs');
+        $order->set_currency('EUR');
+        $order->calculate_totals(false);
+        $order->update_meta_data(EVC_Cash_Till_Rules::ORDER_META, EVC_Commerce_Source_Config::from_constants()->ref(EVC_Cash_Till_Rules::MARKER_NAMESPACE, $order->get_id() . ':' . $customer));
+        $order->save();
+        $rows = $this->cash['page']->rows();
+        $this->assertCount(1, $rows);
+        $this->assertSame(EVC_Cash_Till_Copy::ADMIN_NEEDS_CHECK_STALE, $rows[0]['check']);
+        // The customer is blocked by it (one open Club order) until it is cancelled or completed.
+        $found = $this->till(self::SEARCH, array('query' => get_userdata($customer)->user_email))->get_data()['results'];
+        $this->assertSame('open_order', $found[0]['state']);
+        $order->update_status('cancelled');
+        $found = $this->till(self::SEARCH, array('query' => get_userdata($customer)->user_email))->get_data()['results'];
+        $this->assertSame('ready', $found[0]['state'], 'cancelling the orphan frees the customer');
+    }
+
+    public function test_a_hand_forged_cash_order_completed_by_a_manager_is_a_plain_order_confirmation(): void {
+        $this->setExpectedDeprecated('pmprommpu_addMembershipLevel');
+        $customer = $this->customer();
+        $order = wc_create_order(array('customer_id' => $customer, 'created_via' => EVC_Cash_Till_Rules::CREATED_VIA));
+        $order->add_product(wc_get_product(EVC_TEST_CLUB_PRODUCT), 1);
+        $order->set_payment_method('bacs');
+        $order->set_currency('EUR');
+        $order->calculate_totals();
+        $order->update_meta_data(EVC_Cash_Till_Rules::ORDER_META, str_repeat('a', 64));
+        $order->save();
+        $order->update_status('on-hold');
+        $this->complete_as($this->create_user_with_role('shop_manager'), $order->get_id());
+        $this->assertCount(1, $this->rows($customer), 'a shop manager can confirm a real payment');
+        $kinds = array_column($this->club()->fetch_all('SELECT evidence_kind FROM evc_pay_movements WHERE wp_user_id = ?', array($customer)), 'evidence_kind');
+        $this->assertSame(array(EVC_Payment_Evidence::KIND_WC_ORDER), $kinds, 'a forged marker never earns the cash evidence kind');
     }
 
     public function test_the_owner_list_shows_the_signed_cash_orders_read_only(): void {
@@ -438,6 +601,14 @@ final class CashTillCommerceTest extends EVC_WP_Test_Case {
         $this->cash['thankyou']->render($order->get_id());
         $html = (string) ob_get_clean();
         $this->assertStringContainsString(EVC_Cash_Till_Copy::THANKYOU_TITLE, $html);
+        foreach (array('completed', 'cancelled', 'refunded', 'failed') as $status) {
+            $order->set_status($status);
+            $order->save();
+            $this->assertNull($this->cash['thankyou']->text_for($order->get_id(), $customer), 'L6: no deposit text for a ' . $status . ' order');
+        }
+        $order->set_status('on-hold');
+        $order->save();
+        $this->assertIsArray($this->cash['thankyou']->text_for($order->get_id(), $customer));
     }
 
     public function test_the_till_status_reports_cash_only_while_it_is_ready(): void {
