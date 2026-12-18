@@ -1871,7 +1871,173 @@ export function selfTest() {
   expect("array callable to build() in an allowlisted file", "includes/allowed.php", "<?php\nadd_action('init', array('EVC_Wc_Completion_Plugin', 'build'));", true);
   expect("string callable to wire() in an allowlisted file", "includes/allowed.php", "<?php\nadd_action('init', 'EVC_Wc_Completion_Plugin::wire');", true);
   expect("entrypoint may hook boot() and deactivate()", "includes/allowed.php", "<?php\nadd_action('plugins_loaded', array('EVC_Wc_Completion_Plugin', 'boot'));\nregister_deactivation_hook(__FILE__, array('EVC_Wc_Completion_Plugin', 'deactivate'));", false);
-  return bad.concat(migrationsSelfTest(), redemptionSelfTest(), memberSyncSelfTest(), preparedSelfTest(), qrSelfTest(), fluentcrmSelfTest(), onboardingSelfTest(), adminToolsSelfTest(), pwaSelfTest(), pushSelfTest());
+  return bad.concat(migrationsSelfTest(), redemptionSelfTest(), memberSyncSelfTest(), preparedSelfTest(), qrSelfTest(), fluentcrmSelfTest(), onboardingSelfTest(), adminToolsSelfTest(), pwaSelfTest(), pushSelfTest(), cashTillSelfTest());
+}
+
+
+// ---- STAGE-09 rule set: cash at the till (owner decisions D35 / D36 / D37), only behind EVC_CLUB_CASH_TILL_ENABLED ----
+// A. The construction rules with their own bootstrap and gate: the search, the audit, the service, the REST controller,
+//    the order-received text and the owner list are constructed only inside EVC_Cash_Till_Plugin::wire() (reached only
+//    via build() <- boot() after `if (!EVC_Cash_Till_Feature::enabled()) { return; }`); their names appear only in the
+//    allowlisted files; no shipped file defines EVC_CLUB_CASH_TILL_ENABLED.
+// B. cashTillProblemsFor():
+//    - the ONLY entry of the till-cash machinery is EVC_Wc_Completion_Confirmer::confirm_till_cash(): it is named (as an
+//      identifier or inside a string) only in the confirmer (its definition) and in the service, where its single call
+//      sits inside activate() AFTER the confirmation token was checked (token_valid); till_cash_blocker() likewise;
+//    - the old actor rule is untouched: the confirmer still ends actor_problem() with 'club_staff_account' (the shared
+//      account stays refused for every other path);
+//    - the till routes never use __return_true as a permission, and the controller authorises with the till capability
+//      through EVC_Staff_Auth::authorize();
+//    - the owner list is a READ-ONLY file (the same read-only rules as the readiness page: no writer, no hook, no
+//      write method, no object built there).
+const CASH_TILL_BOOTSTRAP = "includes/cashtill/class-evc-cash-till-plugin.php";
+const CASH_TILL_SERVICE = "includes/cashtill/class-evc-cash-till-service.php";
+const CASH_TILL_CONTROLLER = "includes/cashtill/class-evc-rest-cash-till-controller.php";
+const CASH_TILL_PAGE = "includes/cashtill/class-evc-cash-till-admin-page.php";
+const CASH_TILL_CONFIRMER = "includes/customer/class-evc-wc-completion-confirmer.php";
+export const CASH_TILL_RULES = Object.freeze({
+  bootstrap: CASH_TILL_BOOTSTRAP,
+  pluginClass: "EVC_Cash_Till_Plugin",
+  featureClass: "EVC_Cash_Till_Feature",
+  guarded: ["EVC_Cash_Till_Audit", "EVC_Cash_Till_Search", "EVC_Cash_Till_Service", "EVC_Rest_Cash_Till_Controller", "EVC_Cash_Till_Thankyou", "EVC_Cash_Till_Admin_Page"],
+  forbidden: [],
+  allowlist: [
+    "evangelou-club.php",
+    CASH_TILL_BOOTSTRAP,
+    "includes/cashtill/class-evc-cash-till-audit.php",
+    "includes/cashtill/class-evc-cash-till-search.php",
+    CASH_TILL_SERVICE,
+    CASH_TILL_CONTROLLER,
+    "includes/cashtill/class-evc-cash-till-thankyou.php",
+    CASH_TILL_PAGE,
+    // They only ask whether the till can take cash (EVC_Cash_Till_Plugin::ready()); they construct nothing of it.
+    "includes/staff/class-evc-rest-session-controller.php",
+    "includes/onboarding/class-evc-rest-join-controller.php",
+    "includes/onboarding/class-evc-onboarding-shell.php",
+    "includes/admin/class-evc-readiness.php",
+  ],
+  guardedFiles: [
+    CASH_TILL_BOOTSTRAP,
+    "includes/cashtill/class-evc-cash-till-audit.php",
+    "includes/cashtill/class-evc-cash-till-search.php",
+    CASH_TILL_SERVICE,
+    CASH_TILL_CONTROLLER,
+    "includes/cashtill/class-evc-cash-till-thankyou.php",
+    CASH_TILL_PAGE,
+  ],
+  memberLockFiles: null,
+  forbiddenDefines: ["EVC_CLUB_CASH_TILL_ENABLED"],
+  tillFiles: [CASH_TILL_CONFIRMER, CASH_TILL_SERVICE],
+  confirmerFile: CASH_TILL_CONFIRMER,
+  serviceFile: CASH_TILL_SERVICE,
+  controllerFile: CASH_TILL_CONTROLLER,
+  readOnlyFiles: [CASH_TILL_PAGE],
+  secretFiles: [],
+  passwordFile: "includes/admin/class-evc-staff-account-service.php",
+});
+export function cashTillProblemsFor(path, src, rules = CASH_TILL_RULES) {
+  const problems = [];
+  const tokens = tokenize(src);
+  const bodies = functionBodies(tokens);
+  const ENTRY = ["confirm_till_cash", "till_cash_blocker"];
+  tokens.forEach((tk, k) => {
+    if (tk.t !== "id" && tk.t !== "str") return;
+    const v = bare(tk.v).toLowerCase();
+    if (!rules.tillFiles.includes(path) && ENTRY.some((e) => (tk.t === "id" ? v === e : v.includes(e)))) problems.push(`${path}: names the till-cash entry (${tk.v}) outside the confirmer and the cash service`);
+    if (tk.t === "id" && v === "confirm_till_cash" && path === rules.serviceFile && tokens[k - 1]?.v === "->") {
+      if (!inside(bodies, "activate", k)) problems.push(`${path}: confirm_till_cash() called outside activate()`);
+      const body = bodies.activate;
+      const guarded = body && tokens.slice(0, k).some((t, j) => j > body.start && t.t === "id" && t.v.toLowerCase() === "token_valid");
+      if (!guarded) problems.push(`${path}: confirm_till_cash() is not preceded by the confirmation token check (token_valid) in activate()`);
+    }
+  });
+  if (path === rules.serviceFile) {
+    const calls = tokens.filter((t, k) => t.t === "id" && t.v.toLowerCase() === "confirm_till_cash" && tokens[k - 1]?.v === "->").length;
+    if (calls !== 1) problems.push(`${path}: confirm_till_cash() must be called exactly once (found ${calls})`);
+  }
+  if (path === rules.confirmerFile) {
+    const m = /function\s+actor_problem\s*\([^)]*\)[^{]*\{([\s\S]*?)\n    \}/.exec(src);
+    if (!m || !/return 'club_staff_account';/.test(m[1])) problems.push(`${path}: actor_problem() no longer refuses the shared staff account (club_staff_account)`);
+    if (m && /till|cash/i.test(m[1])) problems.push(`${path}: actor_problem() mentions the till (the old actor rule stays untouched)`);
+  }
+  if (path === rules.controllerFile) {
+    if (/__return_true/.test(src)) problems.push(`${path}: a till route with __return_true as its permission`);
+    if (!/EVC_Staff_Auth::authorize\(\$request, EVC_Staff_Role::CAP_REDEEM\)/.test(src)) problems.push(`${path}: the till routes must authorise with EVC_Staff_Auth::authorize($request, EVC_Staff_Role::CAP_REDEEM)`);
+  }
+  return problems.concat(adminToolsProblemsFor(path, src, rules));
+}
+
+const GOOD_CASH_TILL = `<?php
+final class EVC_Cash_Till_Plugin {
+    public static function boot($seams = null): void {
+        if (!EVC_Cash_Till_Feature::enabled()) {
+            return;
+        }
+        $p = self::build();
+    }
+    public static function build() { return self::wire(); }
+    private static function wire() {
+        $a = new EVC_Cash_Till_Audit($db);
+        $s = new EVC_Cash_Till_Service($c, new EVC_Cash_Till_Search(), $a, $n, $k, $db);
+        return array($s, new EVC_Rest_Cash_Till_Controller($s), new EVC_Cash_Till_Thankyou($cfg), new EVC_Cash_Till_Admin_Page($cfg, $a));
+    }
+}`;
+const GOOD_CASH_SERVICE = `<?php
+final class EVC_Cash_Till_Service {
+    public function activate($session, $actor, $ref, $token) {
+        if (!EVC_Cash_Till_Rules::token_valid($this->secret, $session, 1, $token, 1)) { return 'x'; }
+        $r = $c->confirm_till_cash($actor, 1);
+        return $r;
+    }
+}`;
+const GOOD_CASH_CONFIRMER = `<?php
+final class EVC_Wc_Completion_Confirmer {
+    private static function actor_problem(int $actor, int $customer): ?string {
+        if (EVC_Staff_Role::has_staff_role($user)) {
+            return 'club_staff_account';
+        }
+        return null;
+    }
+    public function confirm_till_cash($a, $b) { return 1; }
+}`;
+
+function cashTillSelfTest() {
+  const bad = [];
+  const C = CASH_TILL_RULES;
+  const expect = (label, path, src, want) => {
+    const got = problemsFor(path, src, C).length + cashTillProblemsFor(path, src).length > 0;
+    if (got !== want) bad.push(`cash till ${label}: expected ${want ? "a problem" : "no problem"}`);
+  };
+  expect("good bootstrap", C.bootstrap, GOOD_CASH_TILL, false);
+  expect("good service", C.serviceFile, GOOD_CASH_SERVICE, false);
+  expect("good confirmer", C.confirmerFile, GOOD_CASH_CONFIRMER, false);
+  expect("gate missing", C.bootstrap, GOOD_CASH_TILL.replace("if (!EVC_Cash_Till_Feature::enabled()) {\n            return;\n        }", ""), true);
+  expect("gate of another feature", C.bootstrap, GOOD_CASH_TILL.replace("EVC_Cash_Till_Feature::enabled", "EVC_Onboarding_Feature::enabled"), true);
+  expect("service constructed elsewhere", "includes/x.php", "<?php\n$s = new EVC_Cash_Till_Service($a, $b, $c, $d, $e, $f);", true);
+  expect("controller constructed elsewhere", "includes/x.php", "<?php\n$s = new EVC_Rest_Cash_Till_Controller($a);", true);
+  expect("page constructed outside wire()", C.bootstrap, GOOD_CASH_TILL.replace("public static function build() { return self::wire(); }", "public static function build() { new EVC_Cash_Till_Admin_Page(1, 2); return self::wire(); }"), true);
+  expect("the plugin built from another file", "includes/x.php", "<?php\nEVC_Cash_Till_Plugin::build();", true);
+  expect("the plugin asked from the session controller", "includes/staff/class-evc-rest-session-controller.php", "<?php\n$r = EVC_Cash_Till_Plugin::ready();", false);
+  expect("the service named elsewhere", "includes/x.php", "<?php\nfunction f(EVC_Cash_Till_Service $s) { return $s; }", true);
+  expect("defines the opt-in constant", "includes/x.php", "<?php\ndefine('EVC_CLUB_CASH_TILL_ENABLED', true);", true);
+  expect("confirm_till_cash called from another file", "includes/x.php", "<?php\n$c->confirm_till_cash(1, 2);", true);
+  expect("confirm_till_cash named in a string elsewhere", "includes/x.php", "<?php\ncall_user_func(array($c, 'confirm_till_cash'), 1, 2);", true);
+  expect("till_cash_blocker called from another file", "includes/x.php", "<?php\n$c->till_cash_blocker(2);", true);
+  expect("confirm_till_cash called from the controller", C.controllerFile, "<?php\n$c->confirm_till_cash(1, 2);", true);
+  expect("confirm_till_cash without the token check", C.serviceFile, GOOD_CASH_SERVICE.replace("EVC_Cash_Till_Rules::token_valid", "EVC_Cash_Till_Rules::other"), true);
+  expect("confirm_till_cash outside activate()", C.serviceFile, GOOD_CASH_SERVICE.replace("public function activate(", "public function prepare(") , true);
+  expect("confirm_till_cash called twice", C.serviceFile, GOOD_CASH_SERVICE.replace("return $r;", "$c->confirm_till_cash($actor, 2); return $r;"), true);
+  expect("the old actor rule loses its refusal", C.confirmerFile, GOOD_CASH_CONFIRMER.replace("return 'club_staff_account';", "return null;"), true);
+  expect("the old actor rule learns the till", C.confirmerFile, GOOD_CASH_CONFIRMER.replace("return 'club_staff_account';", "if ($till) { return null; } return 'club_staff_account';"), true);
+  expect("a till route open to everyone", C.controllerFile, "<?php\nregister_rest_route('a', '/b', array('permission_callback' => '__return_true')); EVC_Staff_Auth::authorize($request, EVC_Staff_Role::CAP_REDEEM);", true);
+  expect("a till route authorised by another capability", C.controllerFile, "<?php\nEVC_Staff_Auth::authorize($request, EVC_Staff_Role::CAP_LOOKUP);", true);
+  expect("the controller authorises with the till capability", C.controllerFile, "<?php\nreturn EVC_Staff_Auth::authorize($request, EVC_Staff_Role::CAP_REDEEM);", false);
+  expect("the owner list writes an option", C.readOnlyFiles[0], "<?php\nupdate_option('x', 1);", true);
+  expect("the owner list hooks", C.readOnlyFiles[0], "<?php\nadd_action('init', 'f');", true);
+  expect("the owner list changes an order", C.readOnlyFiles[0], "<?php\n$o->save();", true);
+  expect("the owner list reads", C.readOnlyFiles[0], "<?php\n$o = wc_get_orders(array());\nforeach ($o as $x) { echo esc_html($x->get_id()); }", false);
+  expect("a comment mention is fine", "includes/x.php", "<?php\n// confirm_till_cash() EVC_Cash_Till_Service\n$x = 1;", false);
+  return bad;
 }
 
 // ---- STAGE-08 rule set: the Club admin pages, only behind EVC_CLUB_ADMIN_TOOLS_ENABLED --------------------------------
@@ -1974,6 +2140,8 @@ export const READ_ONLY_STATIC_ALLOW = Object.freeze([
   "evc_bacs_payment_issuer::site_problem", "evc_onboarding_shell::same_site_url", "evc_fluentcrm_plugin::problem",
   "evc_club_qr_services::is_lookup_secret", "evc_qr_token::is_derivation_secret", "evc_staff_account_reader::accounts", "evc_staff_account_service::may_manage",
   "evc_staff_auth::is_disabled", "evc_staff_role::is_restricted_staff_account",
+  // STAGE-09: the owner list of cash activations (read-only) refuses to be built while its flag is off.
+  "evc_cash_till_feature::assert_constructible",
   // Round 9 (D24): the readiness row «Καταγραφή προετοιμασίας καφέ» (pure catalogue check, reads nothing).
   "evc_club_prep_catalogue_authority::is_authorised",
   // Round 10 (LOW-1): the pure reader of the SHOW GRANTS lines the readiness row read (runs nothing itself).

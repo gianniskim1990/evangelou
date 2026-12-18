@@ -99,7 +99,7 @@ export function PageTitle({ title, lede }: { title: string; lede?: string }) {
  * (which only leads to its "payment is not connected" step, never to a payment)
  * and its own secondary link; without them the approved, disabled button stays.
  */
-export function Offer({ go, onPay, secondary, steps, live }: { go: (s: CustomerScreen) => void; onPay?: () => void; secondary?: { label: string; onClick: () => void }; steps?: readonly string[]; live?: { note: string } }) {
+export function Offer({ go, onPay, secondary, steps, live, cash }: { go: (s: CustomerScreen) => void; onPay?: () => void; secondary?: { label: string; onClick: () => void }; steps?: readonly string[]; live?: { note: string }; cash?: { label: string; onClick: () => void; disabled?: boolean } }) {
   const included = ONBOARDING_COPY.offer.included;
   const copy = useContext(PreviewCopyContext);
   return (
@@ -122,6 +122,12 @@ export function Offer({ go, onPay, secondary, steps, live }: { go: (s: CustomerS
           <Btn tone="brass" disabled={!onPay} title={onPay || live ? undefined : copy?.paymentUnavailable} onClick={onPay} className="w-full min-h-14 px-8 text-[17px] shadow-[0_6px_18px_rgba(0,0,0,0.35)] ring-1 ring-[var(--brass)]" data-evc-action="pay">
             Πληρωμή {CLUB_RULES.monthlyPriceEur} €
           </Btn>
+          {/* STAGE-09 (D35): the second way, shown only while the shop's till can take cash. */}
+          {cash && (
+            <Btn tone="line" disabled={cash.disabled} onClick={cash.onClick} className="w-full min-h-14 px-8 text-[17px]" data-evc-action="pay-cash">
+              {cash.label}
+            </Btn>
+          )}
           <button type="button" data-evc-action="secondary" onClick={secondary ? secondary.onClick : () => go("dashboard")} className="t-small self-center py-3 text-[var(--milk)]/60 underline decoration-[var(--brass-soft)] underline-offset-4 hover:text-[var(--milk)]">{secondary ? secondary.label : "Δείτε τον λογαριασμό μέλους"}</button>
         </div>
       </div>

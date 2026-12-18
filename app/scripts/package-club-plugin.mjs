@@ -14,7 +14,7 @@ import { execSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { ADMIN_TOOLS_RULES, FLUENTCRM_RULES, MEMBER_SYNC_RULES, MIGRATIONS_RULES, ONBOARDING_RULES, PREPARED_RULES, PUSH_RULES, PWA_RULES, QR_RULES, REDEMPTION_RULES, adminToolsProblemsFor, fluentcrmProblemsFor, onboardingProblemsFor, memberSyncProblemsFor, preparedProblemsFor, problemsFor, pushProblemsFor, pwaProblemsFor, qrProblemsFor, redemptionProblemsFor, selfTest, workerProblems } from "./php-guards.mjs";
+import { ADMIN_TOOLS_RULES, CASH_TILL_RULES, FLUENTCRM_RULES, MEMBER_SYNC_RULES, MIGRATIONS_RULES, ONBOARDING_RULES, PREPARED_RULES, PUSH_RULES, PWA_RULES, QR_RULES, REDEMPTION_RULES, adminToolsProblemsFor, cashTillProblemsFor, fluentcrmProblemsFor, onboardingProblemsFor, memberSyncProblemsFor, preparedProblemsFor, problemsFor, pushProblemsFor, pwaProblemsFor, qrProblemsFor, redemptionProblemsFor, selfTest, workerProblems } from "./php-guards.mjs";
 import { storageProblems, storageSelfTest } from "./storage-guard.mjs";
 import { sampleBundleMarkers, sampleBundleProblems, sampleGraphProblems, sampleGuardSelfTest, staffSampleGraphProblems } from "./sample-guard.mjs";
 
@@ -272,6 +272,10 @@ const GUARDED_NAME_FILES = [
   // STAGE-05B: the member-sync file itself, and the (never constructed) manager confirmation that accepts it.
   "includes/customer/class-evc-club-member-sync.php",
   "includes/customer/class-evc-bacs-payment-confirmation.php",
+  // STAGE-09: the cash service holds the confirmer (its one call, confirm_till_cash(), after the confirmation token),
+  // and the cash wiring reads the booted confirmer; neither constructs it.
+  "includes/cashtill/class-evc-cash-till-service.php",
+  "includes/cashtill/class-evc-cash-till-plugin.php",
 ];
 // Files that define a guarded class (or the bootstrap): no `new self|static|parent` inside them.
 const GUARDED_CLASS_FILES = [
@@ -292,6 +296,7 @@ const sawQr = new Set();
 const sawFluentcrm = new Set();
 const sawOnboarding = new Set();
 const sawAdminTools = new Set();
+const sawCashTill = new Set();
 const sawPrepared = new Set();
 let sawPwa = false;
 const sawPush = new Set();
@@ -335,6 +340,11 @@ for (const f of files.filter((x) => x.endsWith(".php"))) {
   for (const problem of problemsFor(path, text, ADMIN_TOOLS_RULES).concat(adminToolsProblemsFor(path, text))) {
     fail(problem);
   }
+  // STAGE-09 (D35 / D36 / D37): cash at the till only behind EVC_CLUB_CASH_TILL_ENABLED; one entry into the machinery.
+  if (CASH_TILL_RULES.guardedFiles.includes(path)) sawCashTill.add(path);
+  for (const problem of problemsFor(path, text, CASH_TILL_RULES).concat(cashTillProblemsFor(path, text))) {
+    fail(problem);
+  }
   // Round 9 (D24): the prepared-redemption pieces only at their one construction site, behind the redemption opt-in.
   if (Object.values(PREPARED_RULES).includes(path)) sawPrepared.add(path);
   for (const problem of preparedProblemsFor(path, text)) {
@@ -363,6 +373,7 @@ if (sawPrepared.size !== new Set(Object.values(PREPARED_RULES)).size) fail("a ro
 if (sawFluentcrm.size !== 2) fail("a STAGE-06 FluentCRM file (plugin or gateway) is missing from the package");
 if (sawOnboarding.size !== ONBOARDING_RULES.guardedFiles.length) fail("a STAGE-07 onboarding file is missing from the package");
 if (sawAdminTools.size !== ADMIN_TOOLS_RULES.guardedFiles.length) fail("a STAGE-08 admin-tools file is missing from the package");
+if (sawCashTill.size !== CASH_TILL_RULES.guardedFiles.length) fail("a STAGE-09 cash-till file is missing from the package");
 if (!sawBootstrap) fail("the STAGE-03D bootstrap file is missing from the package");
 if (!sawMigrationsBootstrap) fail("the STAGE-04A migrations bootstrap file is missing from the package");
 if (sawMemberSync.size !== 3) fail("a STAGE-05B member-sync file (sync, SQL store or core) is missing from the package");

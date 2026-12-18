@@ -36,6 +36,8 @@ final class EVC_Wc_Completion_Result {
     public $addon;
     /** @var string|null follow-up index after this attempt */
     public $followup;
+    /** @var int|null STAGE-09: the order a till-cash activation created (diagnostics and audit only) */
+    public $order_id;
     /** @var bool */
     public $paid_time_at_risk = false;
     /** @var bool */
@@ -159,6 +161,10 @@ final class EVC_Wc_Completion_Confirmer {
     private $rest_depth = 0;
     /** @var EVC_Wc_Completion_Result|null */
     private $last;
+    /** @var array{order:int,actor:int,customer:int}|null STAGE-09: the one cash-at-the-till completion this request is running (private window; never outlives confirm_till_cash()) */
+    private $till = null;
+    /** @var string evidence kind of the payment the pipeline is running for (STAGE-09: staff_cash_confirmation for a till-cash order) */
+    private $evidence = EVC_Payment_Evidence::KIND_WC_ORDER;
 
     /**
      * @param callable(): EVC_Provenance_Store $open_store
@@ -254,8 +260,13 @@ final class EVC_Wc_Completion_Confirmer {
             }
             $this->hold_add_on($order_id);
             $from = is_array($transition) && isset($transition['from']) && is_string($transition['from']) ? $transition['from'] : null;
-            $channel = $this->channel();
-            $this->last = $this->confirm((int) get_current_user_id(), $order_id, $from, $channel, $this->channel_problem($channel, $order_id, $transition));
+            if ($this->till !== null && $this->till['order'] === $order_id) {
+                // STAGE-09: the order this very request just created from the till-cash path (private window).
+                $this->last = $this->confirm($this->till['actor'], $order_id, $from, EVC_Cash_Till_Rules::CHANNEL, null, true);
+            } else {
+                $channel = $this->channel();
+                $this->last = $this->confirm((int) get_current_user_id(), $order_id, $from, $channel, $this->channel_problem($channel, $order_id, $transition));
+            }
             if ($this->last->outcome === EVC_Wc_Completion_Result::IGNORED) {
                 $this->release_add_on($order_id); // not a Club order: the add-on as shipped
             }
@@ -496,7 +507,10 @@ final class EVC_Wc_Completion_Confirmer {
      * from (EVC_Wc_Completion_Context); a completion that is not a manual admin click is not a payment
      * confirmation, whoever the user is.
      */
-    public function confirm(int $actor, int $order_id, ?string $from_status, string $channel = EVC_Wc_Completion_Context::CHANNEL_ADMIN, ?string $channel_problem = null): EVC_Wc_Completion_Result {
+    public function confirm(int $actor, int $order_id, ?string $from_status, string $channel = EVC_Wc_Completion_Context::CHANNEL_ADMIN, ?string $channel_problem = null, bool $till_cash = false): EVC_Wc_Completion_Result {
+        if ($till_cash && ($this->till === null || $this->till['order'] !== $order_id || $this->till['actor'] !== $actor)) {
+            return new EVC_Wc_Completion_Result(EVC_Wc_Completion_Result::NOT_ATTESTED, 'till_window_closed'); // only confirm_till_cash() opens it
+        }
         $order = $order_id > 0 ? wc_get_order($order_id) : false;
         if (!$order instanceof WC_Order || $order instanceof WC_Order_Refund || !$this->has_club_item($order)) {
             return new EVC_Wc_Completion_Result(EVC_Wc_Completion_Result::IGNORED, 'not_a_club_order');
@@ -506,7 +520,9 @@ final class EVC_Wc_Completion_Confirmer {
         if (isset($this->held[$order_id])) {
             $this->withheld++; // counted for Club-product orders only
         }
-        $not_attested = self::actor_problem($actor, $customer) ?? $channel_problem;
+        $not_attested = $till_cash
+            ? $this->till_problem($actor, $order)
+            : (self::actor_problem($actor, $customer) ?? $channel_problem);
         if ($not_attested !== null) {
             // No membership is issued for it (the add-on is withheld); the Club stays unverified for this order.
             $r = new EVC_Wc_Completion_Result(EVC_Wc_Completion_Result::NOT_ATTESTED, $not_attested);
@@ -788,6 +804,7 @@ final class EVC_Wc_Completion_Confirmer {
      */
     private function pipeline(EVC_Member_Lock $lock, int $actor, WC_Order $order, DateTimeImmutable $now, ?EVC_Wc_Completion_Marker $marker, array &$steps): EVC_Wc_Completion_Result {
         $order_id = (int) $order->get_id();
+        $this->evidence = $this->is_till_order($order) ? EVC_Payment_Evidence::KIND_STAFF_CASH_CONFIRMATION : EVC_Payment_Evidence::KIND_WC_ORDER;
         $site = EVC_Bacs_Payment_Issuer::site_problem($this->config);
         if ($site !== null) {
             return new EVC_Wc_Completion_Result(EVC_Wc_Completion_Result::MANAGER_REQUIRED, $site);
@@ -800,6 +817,7 @@ final class EVC_Wc_Completion_Confirmer {
         if (!$inspector instanceof EVC_Bacs_Recovery_Inspector || !$inspector->reads($store, $this->intents)) {
             throw new LogicException('The inspector must read the same Club store and intent store.');
         }
+        $inspector = $inspector->with_evidence_kind($this->evidence);
         $recorder = self::recorder_for($store, $this->config);
         $acted = false;
         $unguarded = false;
@@ -809,7 +827,7 @@ final class EVC_Wc_Completion_Confirmer {
                 return new EVC_Wc_Completion_Result(EVC_Wc_Completion_Result::UNAVAILABLE, 'lock_lost');
             }
             $facts = $inspector->facts($actor, $order_id);
-            $this->completion_context($facts);
+            $this->completion_context($facts, $order, $actor);
             if ($facts->intent->outcome === EVC_Bacs_Intent_Read::MISSING) {
                 if ($step > 0) {
                     return new EVC_Wc_Completion_Result(EVC_Wc_Completion_Result::UNAVAILABLE, 'intent_not_found_after_create');
@@ -901,9 +919,14 @@ final class EVC_Wc_Completion_Confirmer {
      * completion callback is withheld for every claimed completion, so no row of its own ever exists
      * for it; a completed order with no row yet is issued by this path (armed).
      */
-    private function completion_context(EVC_Bacs_Recovery_Facts $facts): void {
+    private function completion_context(EVC_Bacs_Recovery_Facts $facts, WC_Order $order, int $actor): void {
         $facts->reissue_if_missing = true;
         $facts->replaceable_row_ref = null;
+        if ($this->till_problem($actor, $order, true) === null) {
+            // STAGE-09: ONLY an order that carries the keyed till-cash marker, confirmed for a restricted
+            // staff account that holds the till capability. The shared account is refused everywhere else.
+            $facts->actor_authorized = true;
+        }
     }
 
 
@@ -941,7 +964,7 @@ final class EVC_Wc_Completion_Confirmer {
             EVC_Commerce_Source_Config::CURRENCY,
             array(new EVC_Movement_Alias(EVC_Movement_Alias::NS_WC_ORDER, $anchor)),
             EVC_Verified_Movement::AUTHORITY_MANUAL_ADMIN,
-            EVC_Payment_Evidence::KIND_WC_ORDER
+            $this->evidence
         ));
         switch ($plan->outcome()) {
             case EVC_Period_Plan::PLANNED:
@@ -1097,7 +1120,7 @@ final class EVC_Wc_Completion_Confirmer {
             EVC_Commerce_Source_Config::CURRENCY,
             array(new EVC_Movement_Alias(EVC_Movement_Alias::NS_WC_ORDER, $i->order_anchor())),
             EVC_Verified_Movement::AUTHORITY_MANUAL_ADMIN,
-            EVC_Payment_Evidence::KIND_WC_ORDER,
+            $this->evidence,
             EVC_Verified_Movement::STATE_CONFIRMED
         );
     }
@@ -1236,6 +1259,212 @@ final class EVC_Wc_Completion_Confirmer {
             EVC_Bacs_Payment_Confirmation::AMOUNT_MINOR,
             EVC_Commerce_Source_Config::CURRENCY
         );
+    }
+
+    // ---- STAGE-09: cash at the till (owner decisions D35 / D36 / D37; docs/cash-till.md) -----------
+
+    /** The keyed marker of a till-cash order: bound to the order id and its customer, unforgeable without the site key. */
+    private function till_marker(int $order_id, int $customer): string {
+        return $this->config->ref(EVC_Cash_Till_Rules::MARKER_NAMESPACE, $order_id . ':' . $customer);
+    }
+
+    /** True only for an order the till-cash path created: created_via and the keyed marker both verify. */
+    private function is_till_order(WC_Order $order): bool {
+        $order_id = (int) $order->get_id();
+        $customer = (int) $order->get_customer_id();
+        $meta = $order->get_meta(EVC_Cash_Till_Rules::ORDER_META, true);
+        return $order_id > 0 && $customer > 0
+            && (string) $order->get_created_via() === EVC_Cash_Till_Rules::CREATED_VIA
+            && is_string($meta) && $meta !== ''
+            && hash_equals($this->till_marker($order_id, $customer), $meta);
+    }
+
+    /**
+     * Who may confirm cash at the till: exactly the restricted shared staff account (never disabled, holding
+     * the till capability), never the customer. Narrow and separate from actor_problem(), which keeps
+     * refusing that account for every other path.
+     */
+    private static function till_actor_problem(int $actor, int $customer): ?string {
+        $user = $actor > 0 ? get_userdata($actor) : false;
+        if (!$user instanceof WP_User) {
+            return 'no_user';
+        }
+        if ($customer > 0 && $actor === $customer) {
+            return 'customer';
+        }
+        if (!EVC_Staff_Role::is_restricted_staff_account($user) || EVC_Staff_Auth::is_disabled($actor) || !user_can($user, EVC_Staff_Role::CAP_REDEEM)) {
+            return 'not_till_account';
+        }
+        return null;
+    }
+
+    /** Why $actor's completion of THIS order is not a till-cash confirmation; null when it is. */
+    private function till_problem(int $actor, WC_Order $order, bool $quiet = false): ?string {
+        if (!class_exists('EVC_Cash_Till_Feature') || !EVC_Cash_Till_Feature::enabled()) {
+            return 'till_cash_off';
+        }
+        if (!$this->is_till_order($order)) {
+            return 'not_a_till_order';
+        }
+        return self::till_actor_problem($actor, (int) $order->get_customer_id());
+    }
+
+    /**
+     * Why $customer cannot be activated with cash right now (called under the member lock); null when
+     * they can. Fails closed: anything unreadable is a refusal.
+     *
+     * @return string|null customer_not_found | not_a_customer | terms_missing | already_active | open_order | unreadable
+     */
+    public function till_cash_blocker(int $customer): ?string {
+        $user = $customer > 0 ? get_userdata($customer) : false;
+        if (!$user instanceof WP_User) {
+            return 'customer_not_found';
+        }
+        if (!EVC_Cash_Till_Rules::customer_only((array) $user->roles)) {
+            return 'not_a_customer';
+        }
+        if (!EVC_Cash_Till_Rules::terms_accepted(get_user_meta($customer, EVC_Cash_Till_Rules::TERMS_META, true))) {
+            return 'terms_missing';
+        }
+        $floor = 0;
+        $active = $this->active_club_rows($customer, $floor);
+        if ($active > 0) {
+            return 'already_active';
+        }
+        $open = $this->customer_open_club_orders($customer);
+        if ($open === null) {
+            return 'unreadable';
+        }
+        return $open > 0 ? 'open_order' : null;
+    }
+
+    /**
+     * Club orders of the customer that are open: pending / on-hold / processing, or completed while a
+     * follow-up index of the Club is still open for it. Null when unreadable.
+     */
+    private function customer_open_club_orders(int $customer): ?int {
+        $orders = wc_get_orders(array('customer_id' => $customer, 'status' => array('pending', 'on-hold', 'processing', 'completed'), 'limit' => 50, 'return' => 'objects', 'orderby' => 'ID', 'order' => 'DESC'));
+        if (!is_array($orders)) {
+            return null;
+        }
+        $open = 0;
+        foreach ($orders as $o) {
+            if (!$o instanceof WC_Order || $o instanceof WC_Order_Refund || !$this->has_club_item($o)) {
+                continue;
+            }
+            if ((string) $o->get_status() !== 'completed') {
+                $open++;
+            } elseif ($this->markers->followup((int) $o->get_id()) !== null) {
+                $open++;
+            }
+        }
+        return $open;
+    }
+
+    /**
+     * STAGE-09: the shop took 20 EUR in cash for $customer; the till tablet's shared account ($actor)
+     * confirms it. Creates a REAL WooCommerce order (bank-transfer shape, titled «Μετρητά στο κατάστημα»,
+     * keyed marker), then completes it through the SAME trusted machinery as the manual confirmation (claim,
+     * armed issuance, provenance, member sync). Everything is decided under the member lock; one cash
+     * activation per customer. A failure that did not start the payment cancels the new order so the shop
+     * can retry; a deferred one is finished by the recovery run.
+     */
+    public function confirm_till_cash(int $actor, int $customer): EVC_Wc_Completion_Result {
+        if (!class_exists('EVC_Cash_Till_Feature') || !EVC_Cash_Till_Feature::enabled()) {
+            return new EVC_Wc_Completion_Result(EVC_Wc_Completion_Result::REFUSED, 'till_cash_off');
+        }
+        $actor_problem = self::till_actor_problem($actor, $customer);
+        if ($actor_problem !== null) {
+            return new EVC_Wc_Completion_Result(EVC_Wc_Completion_Result::REFUSED, $actor_problem);
+        }
+        $env = EVC_Bacs_Payment_Issuer::environment_problem($this->config) ?? EVC_Bacs_Payment_Issuer::site_problem($this->config);
+        if ($env !== null) {
+            return new EVC_Wc_Completion_Result(EVC_Wc_Completion_Result::UNAVAILABLE, $env);
+        }
+        $result = null;
+        $order_id = 0;
+        try {
+            // Under the member lock: the eligibility check and the creation of the (pending) order. The lock is
+            // released before completing, because the completion takes it again; in between, the pending order
+            // itself is what makes a second request stop at «open_order» (one cash activation per customer).
+            $created = $this->with_member_lock($customer, function (EVC_Member_Lock $lock) use ($customer) {
+                $blocker = $this->till_cash_blocker($customer);
+                if ($blocker !== null) {
+                    return new EVC_Wc_Completion_Result($blocker === 'unreadable' ? EVC_Wc_Completion_Result::UNAVAILABLE : EVC_Wc_Completion_Result::REFUSED, $blocker);
+                }
+                $order = $this->create_till_order($customer);
+                return $order instanceof WC_Order ? $order : new EVC_Wc_Completion_Result(EVC_Wc_Completion_Result::UNAVAILABLE, 'order_not_created');
+            });
+            if ($created instanceof WC_Order) {
+                $order_id = (int) $created->get_id();
+                $this->till = array('order' => $order_id, 'actor' => $actor, 'customer' => $customer);
+                $this->last = null;
+                try {
+                    $created->update_status('completed', EVC_Cash_Till_Copy::NOTE_CREATED, true);
+                } catch (Throwable $e) {
+                    $this->last = new EVC_Wc_Completion_Result(EVC_Wc_Completion_Result::UNAVAILABLE, 'unexpected_error');
+                }
+                $result = $this->last instanceof EVC_Wc_Completion_Result ? $this->last : new EVC_Wc_Completion_Result(EVC_Wc_Completion_Result::UNAVAILABLE, 'no_result');
+            } else {
+                $result = $created;
+            }
+        } catch (Throwable $e) {
+            $result = new EVC_Wc_Completion_Result(EVC_Wc_Completion_Result::UNAVAILABLE, 'unexpected_error');
+        } finally {
+            $this->till = null;
+            $this->evidence = EVC_Payment_Evidence::KIND_WC_ORDER;
+        }
+        if ($result === null) {
+            return new EVC_Wc_Completion_Result(EVC_Wc_Completion_Result::UNAVAILABLE, 'member_locked');
+        }
+        if ($order_id > 0 && !in_array($result->outcome, array(EVC_Wc_Completion_Result::RECORDED, EVC_Wc_Completion_Result::ALREADY_RECORDED), true)
+            && $result->followup === null && $result->outcome !== EVC_Wc_Completion_Result::DEFERRED) {
+            $this->abandon_till_order($order_id); // nothing was claimed for the Club: the shop can simply retry
+        }
+        $result->order_id = $order_id > 0 ? $order_id : null;
+        return $result;
+    }
+
+    /** A real, unpaid-looking-to-nobody WooCommerce order for the Club product, shaped exactly as order_problem() accepts. */
+    private function create_till_order(int $customer): ?WC_Order {
+        try {
+            $user = get_userdata($customer);
+            $product = wc_get_product($this->config->product_id);
+            if (!$user instanceof WP_User || !$product) {
+                return null;
+            }
+            $order = wc_create_order(array('customer_id' => $customer, 'created_via' => EVC_Cash_Till_Rules::CREATED_VIA, 'status' => 'pending'));
+            if (!$order instanceof WC_Order) {
+                return null;
+            }
+            $order->set_currency(EVC_Commerce_Source_Config::CURRENCY);
+            $order->add_product($product, 1);
+            $order->set_payment_method(EVC_Commerce_Source_Config::PAYMENT_METHOD);
+            $order->set_payment_method_title(EVC_Cash_Till_Copy::PAYMENT_TITLE);
+            $order->set_billing_first_name((string) get_user_meta($customer, 'first_name', true));
+            $order->set_billing_last_name((string) get_user_meta($customer, 'last_name', true));
+            $order->set_billing_email((string) $user->user_email);
+            $order->set_billing_phone((string) get_user_meta($customer, 'billing_phone', true));
+            $order->calculate_totals(false);
+            $order->update_meta_data(EVC_Cash_Till_Rules::ORDER_META, $this->till_marker((int) $order->get_id(), $customer));
+            $order->save();
+            return $order;
+        } catch (Throwable $e) {
+            return null;
+        }
+    }
+
+    /** Cancel an order of this path that never reached the Club (nothing issued, nothing claimed). */
+    private function abandon_till_order(int $order_id): void {
+        try {
+            $order = wc_get_order($order_id);
+            if ($order instanceof WC_Order && !$order instanceof WC_Order_Refund && $this->is_till_order($order)
+                && $this->markers->followup($order_id) === null && (string) $order->get_status() !== 'cancelled') {
+                $order->update_status('cancelled', EVC_Cash_Till_Copy::NOTE_CANCELLED);
+            }
+        } catch (Throwable $e) {
+            // best effort: the order stays visible in the owner list as not confirmed
+        }
     }
 
     /** Why $actor's completion is not a payment confirmation; null when it is. $customer 0 = not checked. */

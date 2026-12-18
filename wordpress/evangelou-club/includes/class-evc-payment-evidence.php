@@ -15,6 +15,8 @@ final class EVC_Payment_Evidence {
     const KIND_PMPRO_ORDER = 'pmpro_order';
     const KIND_WC_ORDER = 'wc_order';
     const KIND_MANUAL_CONFIRMATION = 'manual_confirmation';
+    /** STAGE-09 (D35 / D36): cash received at the till, confirmed from the till tablet (the column is free text: no migration). */
+    const KIND_STAFF_CASH_CONFIRMATION = 'staff_cash_confirmation';
 
     const REFERENCE_PATTERN = '/^[0-9a-f]{64}$/D';
 
@@ -50,7 +52,7 @@ final class EVC_Payment_Evidence {
 
     /** @return string[] */
     public static function kinds(): array {
-        return array(self::KIND_PMPRO_ORDER, self::KIND_WC_ORDER, self::KIND_MANUAL_CONFIRMATION);
+        return array(self::KIND_PMPRO_ORDER, self::KIND_WC_ORDER, self::KIND_MANUAL_CONFIRMATION, self::KIND_STAFF_CASH_CONFIRMATION);
     }
 
     public function kind(): string {

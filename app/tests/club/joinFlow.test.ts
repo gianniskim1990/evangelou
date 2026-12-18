@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, before, beforeEach, describe, it } from "node:test";
 import { createElement } from "react";
-import type { CheckoutResult, JoinApi, RegisterResult, TermsResult } from "../../src/customer/joinApi";
+import type { CashResult, CheckoutResult, JoinApi, RegisterResult, TermsResult } from "../../src/customer/joinApi";
 import type { JoinConfig, JoinStep } from "../../src/customer/joinConfig";
 import { JoinApp } from "../../src/customer/JoinApp";
 import { JOIN_MESSAGES } from "../../src/customer/joinRules";
@@ -73,7 +73,7 @@ async function type(el: HTMLInputElement, value: string) {
 
 type Fake = { api: JoinApi; calls: string[]; registered: unknown[] };
 
-function fakeApi(answers: { register?: RegisterResult[]; terms?: TermsResult[]; checkout?: CheckoutResult[] }): Fake {
+function fakeApi(answers: { register?: RegisterResult[]; terms?: TermsResult[]; checkout?: CheckoutResult[]; cash?: CashResult[] }): Fake {
   const calls: string[] = [];
   const registered: unknown[] = [];
   const next = <T,>(list: T[] | undefined, fallback: T): T => (list && list.length > 0 ? list.shift()! : fallback);
@@ -81,6 +81,10 @@ function fakeApi(answers: { register?: RegisterResult[]; terms?: TermsResult[]; 
     calls,
     registered,
     api: {
+      cash: async () => {
+        calls.push("cash");
+        return next(answers.cash, { kind: "error" } as CashResult);
+      },
       register: async (form, honeypot) => {
         calls.push("register");
         registered.push({ ...form, honeypot });
@@ -196,6 +200,7 @@ describe("STAGE-07 join: the account step", () => {
     let release: (r: RegisterResult) => void = () => {};
     const calls: string[] = [];
     const api: JoinApi = {
+      cash: async () => ({ kind: "error" }) as CashResult,
       register: () => {
         calls.push("register");
         return new Promise((resolve) => (release = resolve));
@@ -382,7 +387,7 @@ describe("STAGE-08 round 18, owner decision D32: the password fields and the but
 
   it("«Δημιουργία λογαριασμού» is a real primary button inside the design system, busy while sending; other pages are links drawn as buttons", async () => {
     let release: (r: RegisterResult) => void = () => {};
-    const api: JoinApi = { register: () => new Promise((r) => (release = r)), acceptTerms: async () => ({ kind: "error" }) as TermsResult, checkout: async () => ({ kind: "error" }) as CheckoutResult };
+    const api: JoinApi = { cash: async () => ({ kind: "error" }) as CashResult, register: () => new Promise((r) => (release = r)), acceptTerms: async () => ({ kind: "error" }) as TermsResult, checkout: async () => ({ kind: "error" }) as CheckoutResult };
     await dom.render(createElement(JoinApp, { config: { ...CONFIG, step: "register" }, api, navigate: () => {} }));
     await act(async () => {});
     assert.ok(app().classList.contains("evc-ds"), "the root carries the design tokens (the button was colourless without them)");
@@ -404,5 +409,88 @@ describe("STAGE-08 round 18, owner decision D32: the password fields and the but
     await act(async () => release({ kind: "error" }));
     assert.equal(submitButton.disabled, false);
     assert.equal(submitButton.textContent, "Δημιουργία λογαριασμού");
+  });
+});
+
+describe("STAGE-09 (D35 / D37): the offer step also offers paying in cash at the shop", () => {
+  it("without the page's cash flag there is no cash button and the bank-transfer wording is unchanged", async () => {
+    await mount("offer", fakeApi({}));
+    assert.ok(dom.document.querySelector('[data-evc-action="pay-cash"]') === null);
+    assert.match(text(), /τραπεζική μεταφορά/);
+    assert.doesNotMatch(text(), /Δύο τρόποι πληρωμής/);
+  });
+
+  it("with the flag: both ways are named and the cash choice shows what to do at the till, creating nothing", async () => {
+    const fake = fakeApi({ cash: [{ kind: "cash" }] });
+    const visited = await mount("offer", fake, { cash: true });
+    assert.match(text(), /Δύο τρόποι πληρωμής/);
+    await dom.click(button("Πληρωμή στο κατάστημα με μετρητά"));
+    await act(async () => {});
+    assert.deepEqual(fake.calls, ["cash"], "only the cash check was sent: no checkout, no order");
+    assert.equal(step(), "cash");
+    assert.ok(dom.document.activeElement === app().querySelector("h1"), "focus moves to the new step");
+    assert.match(text(), /Πληρωμή στο κατάστημα/);
+    assert.match(text(), /Πηγαίνετε στο ταμείο και πείτε το όνομά σας ή το e-mail που δηλώσατε/);
+    assert.match(text(), /Πληρώνετε 20,00 € με μετρητά/);
+    assert.match(text(), /δεν υπάρχει ενεργή συνδρομή, και αυτό είναι φυσιολογικό/);
+    assert.deepEqual(visited, [], "no navigation");
+    await dom.click(button("Ο λογαριασμός μου"));
+    assert.deepEqual(visited, [CONFIG.memberUrl]);
+  });
+
+  it("from the cash screen the customer can go back to the bank transfer", async () => {
+    const fake = fakeApi({ cash: [{ kind: "cash" }], checkout: [{ kind: "checkout", url: `${BASE}/checkout/?add-to-cart=24435` }] });
+    const visited = await mount("offer", fake, { cash: true });
+    await dom.click(button("Πληρωμή στο κατάστημα με μετρητά"));
+    await act(async () => {});
+    await dom.click(button("Προτιμώ τραπεζική μεταφορά"));
+    assert.equal(step(), "offer");
+    await dom.click(button("Πληρωμή 20 €"));
+    await act(async () => {});
+    assert.deepEqual(visited, [`${BASE}/checkout/?add-to-cart=24435`]);
+  });
+
+  it("the server's other answers: member area, terms first, unavailable, an error notice", async () => {
+    const fake = fakeApi({ cash: [{ kind: "member", url: CONFIG.memberUrl }, { kind: "terms_required" }, { kind: "unavailable" }] });
+    const visited = await mount("offer", fake, { cash: true });
+    await dom.click(button("Πληρωμή στο κατάστημα με μετρητά"));
+    await act(async () => {});
+    assert.deepEqual(visited, [CONFIG.memberUrl]);
+    await dom.click(button("Πληρωμή στο κατάστημα με μετρητά"));
+    await act(async () => {});
+    assert.equal(step(), "terms");
+    await dom.reset();
+    await mount("offer", fakeApi({ cash: [{ kind: "unavailable" }] }), { cash: true });
+    await dom.click(button("Πληρωμή στο κατάστημα με μετρητά"));
+    await act(async () => {});
+    assert.equal(step(), "unavailable");
+    await dom.reset();
+    await mount("offer", fakeApi({}), { cash: true });
+    await dom.click(button("Πληρωμή στο κατάστημα με μετρητά"));
+    await act(async () => {});
+    assert.equal(step(), "offer");
+    assert.match(text(), /Δεν ήταν δυνατή η σύνδεση με το κατάστημα/);
+  });
+
+  it("a double tap sends one cash check", async () => {
+    let release: (r: CashResult) => void = () => {};
+    const calls: string[] = [];
+    const api: JoinApi = {
+      cash: () => {
+        calls.push("cash");
+        return new Promise((resolve) => (release = resolve));
+      },
+      register: async () => ({ kind: "error" }) as RegisterResult,
+      acceptTerms: async () => ({ kind: "error" }) as TermsResult,
+      checkout: async () => ({ kind: "error" }) as CheckoutResult,
+    };
+    await dom.render(createElement(JoinApp, { config: { ...CONFIG, step: "offer", cash: true }, api, navigate: () => {} }));
+    await act(async () => {});
+    const b = button("Πληρωμή στο κατάστημα με μετρητά");
+    await dom.click(b);
+    await dom.click(b);
+    assert.deepEqual(calls, ["cash"]);
+    await act(async () => release({ kind: "cash" }));
+    assert.equal(step(), "cash");
   });
 });

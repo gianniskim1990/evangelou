@@ -12,6 +12,7 @@ defined('ABSPATH') || exit;
  *   POST /join/checkout  customer: {"result":"ok","next":"member"|"checkout","url":…} or {"result":"terms_required"};
  *                        the URL is always built by the server (member area or the WooCommerce checkout), never
  *                        taken from the request: no open redirect.
+ *   POST /join/cash      customer, ONLY while EVC_CLUB_CASH_TILL_ENABLED is on (STAGE-09): {"result":"ok","next":"cash"} | member | terms_required.
  * No route reads a user id, a redirect target or anything about payments from the request.
  */
 final class EVC_Rest_Join_Controller {
@@ -48,6 +49,38 @@ final class EVC_Rest_Join_Controller {
             'permission_callback' => array('EVC_Customer_Auth', 'authorize'),
             'args' => array(),
         ), $override);
+        if (class_exists('EVC_Cash_Till_Feature') && EVC_Cash_Till_Feature::enabled()) {
+            // STAGE-09 (D35 / D37): the customer chose «Πληρωμή στο κατάστημα με μετρητά». No order, no payment.
+            register_rest_route(EVC_Customer_Rest_Security::NAMESPACE_V1, self::BASE . '/cash', array(
+                'methods' => 'POST',
+                'callback' => array($this, 'cash'),
+                'permission_callback' => array('EVC_Customer_Auth', 'authorize'),
+                'args' => array(),
+            ), $override);
+        }
+    }
+
+    /**
+     * STAGE-09: the same guards as checkout (terms accepted, no membership yet, no open Club order), but nothing is
+     * created: the customer is told to pay at the till, where the shop confirms it from the till tablet.
+     *
+     * @return WP_REST_Response
+     */
+    public function cash(WP_REST_Request $request) {
+        if (!class_exists('EVC_Cash_Till_Plugin') || !EVC_Cash_Till_Plugin::ready()) {
+            return new WP_REST_Response(array('result' => 'unavailable'), 503);
+        }
+        $next = $this->handoff->next_step(get_current_user_id());
+        if ($next === EVC_Onboarding_Handoff::NEXT_TERMS) {
+            return new WP_REST_Response(array('result' => 'terms_required'), 200);
+        }
+        if ($next === EVC_Onboarding_Handoff::NEXT_MEMBER) {
+            return new WP_REST_Response(array('result' => 'ok', 'next' => 'member', 'url' => EVC_Customer_Shell::shell_url()), 200);
+        }
+        if ($next === EVC_Onboarding_Handoff::NEXT_CHECKOUT) {
+            return new WP_REST_Response(array('result' => 'ok', 'next' => 'cash'), 200);
+        }
+        return new WP_REST_Response(array('result' => 'unavailable'), 503);
     }
 
     /** @return WP_REST_Response */

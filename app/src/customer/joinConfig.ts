@@ -8,8 +8,8 @@ import { sameOriginRestBase } from "../lib/restRoute";
  * come in through the bootstrap either.
  */
 
-export type JoinStep = "register" | "terms" | "offer" | "member" | "not_customer" | "unavailable";
-export const JOIN_STEPS_ALLOWED: readonly JoinStep[] = ["register", "terms", "offer", "member", "not_customer", "unavailable"];
+export type JoinStep = "register" | "terms" | "offer" | "cash" | "member" | "not_customer" | "unavailable";
+export const JOIN_STEPS_ALLOWED: readonly JoinStep[] = ["register", "terms", "offer", "cash", "member", "not_customer", "unavailable"];
 
 export interface JoinConfig {
   restBase: string;
@@ -24,6 +24,8 @@ export interface JoinConfig {
   privacyUrl: string;
   termsUrl: string;
   appVersion: string;
+  /** STAGE-09 (D35): the offer step also offers paying in cash at the shop (sent by the page only while the till can take cash). */
+  cash?: boolean;
 }
 
 export interface PosterConfig {
@@ -108,6 +110,7 @@ export function parseJoinConfig(raw: string | null | undefined, origin: string):
       privacyUrl: optional.privacyUrl,
       termsUrl: optional.termsUrl,
       appVersion: typeof d.appVersion === "string" ? d.appVersion : "",
+      cash: d.cash === true,
     },
   };
 }

@@ -48,6 +48,16 @@ final class EVC_Bacs_Recovery_Inspector {
         $this->policy = new EVC_Bacs_Recovery_Policy();
     }
 
+    /**
+     * STAGE-09: the same inspector (same stores, same actor rule) for a payment of another evidence kind
+     * (cash confirmed at the till). A clone: the instance the plugin built is never changed.
+     */
+    public function with_evidence_kind(string $evidence_kind): self {
+        $copy = clone $this;
+        $copy->evidence_kind = $evidence_kind;
+        return $copy;
+    }
+
     /** True when this inspector reads exactly these stores (same instances). */
     public function reads(EVC_Provenance_Store $store, EVC_Wc_Bacs_Intent_Store $intents): bool {
         return $this->store === $store && $this->intents === $intents;

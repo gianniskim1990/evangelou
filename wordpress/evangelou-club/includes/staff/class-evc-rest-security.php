@@ -55,6 +55,8 @@ final class EVC_Rest_Security {
         'endpoint_in_use' => 'Οι ειδοποιήσεις αυτής της συσκευής ανήκουν σε άλλον λογαριασμό. Δοκιμάστε ξανά.',
         // STAGE-08 round 18 (D30): a message that does not exist or is not this member's (the same answer).
         'message_not_found' => 'Το μήνυμα δεν βρέθηκε.',
+        // STAGE-09: cash at the till.
+        'cash_unavailable' => 'Η συνδρομή με μετρητά δεν είναι διαθέσιμη αυτή τη στιγμή.',
     );
 
     public static function register_hooks(): void {

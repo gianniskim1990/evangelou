@@ -20,6 +20,7 @@ require_once EVC_CLUB_PATH . 'includes/admin/bootstrap.php';
 require_once EVC_CLUB_PATH . 'includes/fluentcrm/bootstrap.php';
 require_once EVC_CLUB_PATH . 'includes/onboarding/bootstrap.php';
 require_once EVC_CLUB_PATH . 'includes/push/bootstrap.php';
+require_once EVC_CLUB_PATH . 'includes/cashtill/bootstrap.php';
 
 // Staff authentication foundation (Task 1C-C). Role-scoped session policy,
 // admin guard and login throttling are active for users holding the
@@ -75,3 +76,9 @@ add_action('plugins_loaded', array('EVC_Admin_Tools_Plugin', 'boot'));
 // (default: OFF = no route, no menu, nothing scheduled); sending also needs valid VAPID keys and migration 005.
 register_deactivation_hook(__FILE__, array('EVC_Push_Plugin', 'deactivate'));
 add_action('plugins_loaded', array('EVC_Push_Plugin', 'boot'));
+
+// STAGE-09 (owner decisions D35 / D36 / D37): a customer who registered himself pays the 20 EUR Club subscription in CASH
+// at the shop and the till tablet confirms it. ONLY when wp-config.php defines EVC_CLUB_CASH_TILL_ENABLED as boolean true
+// AND the staff till, the WooCommerce completion and the onboarding are on (default: OFF = no route, no menu, no text,
+// nothing hooked). The payment itself is the existing WooCommerce completion machinery (docs/cash-till.md).
+add_action('plugins_loaded', array('EVC_Cash_Till_Plugin', 'boot'));

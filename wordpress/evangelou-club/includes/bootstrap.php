@@ -121,6 +121,10 @@ require_once $evc_includes . 'class-evc-customer-membership.php';
 require_once $evc_includes . 'class-evc-fluentcrm-tags.php';
 // STAGE-07 in-store onboarding, pure rules (definitions only; used behind EVC_CLUB_ONBOARDING_ENABLED).
 require_once $evc_includes . 'class-evc-onboarding-rules.php';
+// STAGE-09 (owner decisions D35 / D36 / D37): cash at the till, pure rules and the Greek words (definitions only; used
+// behind EVC_CLUB_CASH_TILL_ENABLED and, for the copy, by the order-received text of the onboarding).
+require_once $evc_includes . 'class-evc-cash-till-rules.php';
+require_once $evc_includes . 'class-evc-cash-till-copy.php';
 // STAGE-08 round 10: pure reader of SHOW GRANTS lines (the readiness row of migration 004; runs nothing itself).
 require_once $evc_includes . 'class-evc-db-grants.php';
 // STAGE-08 round 12 (D26 part 2): web push, pure pieces (RFC 8291 encryption, RFC 8292 VAPID, endpoint allowlist,

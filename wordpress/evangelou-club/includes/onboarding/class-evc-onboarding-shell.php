@@ -112,6 +112,9 @@ final class EVC_Onboarding_Shell {
             'termsUrl' => self::same_site_url(defined('EVC_CLUB_TERMS_URL') && is_string(constant('EVC_CLUB_TERMS_URL')) ? (string) constant('EVC_CLUB_TERMS_URL') : ''),
             'appVersion' => EVC_CLUB_VERSION,
         );
+        if (class_exists('EVC_Cash_Till_Plugin') && EVC_Cash_Till_Plugin::ready()) {
+            $config['cash'] = true; // STAGE-09 (D35): the offer step also offers paying in cash at the shop
+        }
         return array('status' => 200, 'headers' => self::headers(EVC_Rest_Security::SHELL_CSP), 'body' => self::render($config, $resolved), 'location' => null);
     }
 

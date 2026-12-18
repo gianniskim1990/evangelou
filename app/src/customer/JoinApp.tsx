@@ -236,6 +236,18 @@ export function JoinApp({ config, api, navigate }: { config: JoinConfig; api: Jo
       setNotice({ body: JOIN_COPY.errors.failed });
     });
 
+  /** STAGE-09 (D35): nothing is charged or created; the server only checks the same guards as the checkout. */
+  const payCash = () =>
+    void once(async () => {
+      const r = await api.cash();
+      if (r.kind === "cash") return go("cash");
+      if (r.kind === "member") return navigate(r.url);
+      if (r.kind === "terms_required") return go("terms");
+      if (r.kind === "signed_out") return navigate(config.joinUrl);
+      if (r.kind === "unavailable") return go("unavailable");
+      setNotice({ body: JOIN_COPY.errors.failed });
+    });
+
   const noticeBlock = notice && (
     <div ref={noticeRef} tabIndex={-1} role="alert" className="mt-8 rounded-[14px] border border-[var(--rule-strong)] bg-[var(--paper)] px-5 py-4 outline-none" data-evc-join="notice">
       {notice.title && <p className="t-title text-[var(--ink)]">{notice.title}</p>}
@@ -307,9 +319,25 @@ export function JoinApp({ config, api, navigate }: { config: JoinConfig; api: Jo
   } else if (step === "offer") {
     body = (
       <>
-        <Offer go={noGo} steps={JOIN_STEPS} onPay={pay} secondary={{ label: JOIN_COPY.offer.account, onClick: () => navigate(config.memberUrl) }} live={{ note: JOIN_COPY.offer.note }} />
+        <Offer go={noGo} steps={JOIN_STEPS} onPay={pay} secondary={{ label: JOIN_COPY.offer.account, onClick: () => navigate(config.memberUrl) }} live={{ note: config.cash ? JOIN_COPY.offer.noteBoth : JOIN_COPY.offer.note }} cash={config.cash ? { label: JOIN_COPY.offer.cashButton, onClick: payCash, disabled: busy } : undefined} />
         {notice && <div className="mx-auto max-w-[1180px] px-5 pb-12 md:px-10">{noticeBlock}</div>}
       </>
+    );
+  } else if (step === "cash") {
+    const c = JOIN_COPY.cash;
+    body = (
+      <Onboarding step={2} go={noGo} steps={JOIN_STEPS} title={c.title} lede={c.lede}>
+        <ol className="t-body max-w-[52ch] list-decimal pl-6 text-[var(--ink)]" data-evc-join="cash-steps">
+          {c.steps.map((t) => (
+            <li key={t} className="py-2">{t}</li>
+          ))}
+        </ol>
+        <p className="t-small mt-4 max-w-[52ch] text-[var(--ink-2)]">{c.note}</p>
+        <div className="mt-8 flex flex-wrap items-center gap-x-6 gap-y-4">
+          <Btn onClick={() => navigate(config.memberUrl)} className="min-h-14 w-full px-8 text-[17px] sm:w-auto" data-evc-action="cash-account">{c.account}</Btn>
+          <button type="button" onClick={() => go("offer")} className={linkClass} data-evc-action="cash-back">{c.back}</button>
+        </div>
+      </Onboarding>
     );
   } else if (step === "member") {
     const c = JOIN_COPY.member;

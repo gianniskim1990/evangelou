@@ -90,7 +90,7 @@ export class StaffApiError extends Error {
 export interface SessionStatus {
   expiresAt: string;
   idleTimeoutSeconds: number;
-  features: { qrLookup: boolean; phoneLookup: boolean; coffeeRedemption: boolean; history: boolean };
+  features: { qrLookup: boolean; phoneLookup: boolean; coffeeRedemption: boolean; history: boolean; /** STAGE-09: only present (true) while the server says the till can take cash. */ cashTill?: boolean };
 }
 
 export interface StaffApi {
@@ -196,6 +196,7 @@ export function createStaffApi(
           phoneLookup: f.phone_lookup === true,
           coffeeRedemption: f.coffee_redemption === true,
           history: f.history === true,
+          ...(f.cash_till === true ? { cashTill: true } : {}),
         },
       };
     },

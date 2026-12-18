@@ -25,6 +25,13 @@ final class EVC_Wc_Completion_Plugin {
 
     /** @var EVC_Wc_Completion_Recovery|null */
     private static $recovery;
+    /** @var EVC_Wc_Completion_Confirmer|null STAGE-09: the booted confirmer (read by the till-cash path only; never constructed elsewhere) */
+    private static $confirmer;
+
+    /** STAGE-09: the booted, registered confirmer; null when the path is off, not configured or inert. */
+    public static function confirmer(): ?EVC_Wc_Completion_Confirmer {
+        return self::$confirmer;
+    }
 
     public static function boot(): void {
         if (!EVC_Wc_Completion_Feature::enabled()) {
@@ -40,6 +47,7 @@ final class EVC_Wc_Completion_Plugin {
             }
             $confirmer = $parts['confirmer'];
             $confirmer->register();
+            self::$confirmer = $confirmer;
             self::$recovery = $parts['recovery'];
             add_filter('cron_schedules', array(__CLASS__, 'schedules'));
             add_action(self::CRON_HOOK, array(__CLASS__, 'run_recovery'));
@@ -50,6 +58,7 @@ final class EVC_Wc_Completion_Plugin {
                 $confirmer->unregister();
             }
             self::$recovery = null;
+            self::$confirmer = null;
             remove_filter('cron_schedules', array(__CLASS__, 'schedules'));
             remove_action(self::CRON_HOOK, array(__CLASS__, 'run_recovery'));
             remove_action('init', array(__CLASS__, 'schedule'));

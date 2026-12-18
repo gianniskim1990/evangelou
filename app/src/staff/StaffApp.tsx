@@ -8,6 +8,9 @@ import type { StaffController, StaffState } from "./staffController";
 import { CounterScreens } from "./member/CounterScreens";
 import type { CounterFlow, CounterState } from "./member/counterFlow";
 import type { CameraEnv } from "./member/qrCamera";
+import { CASH_COPY } from "./cash/cashCopy";
+import { CashScreens } from "./cash/CashScreens";
+import type { CashFlow, CashScreen } from "./cash/cashFlow";
 
 /**
  * REAL staff app UI. No demo data, no mock service: everything shown comes
@@ -74,10 +77,12 @@ function PrimaryButton({ onClick, children, disabled }: { onClick: () => void; c
 }
 
 const NO_COUNTER: CounterState = { screen: "home" };
+const NO_CASH: CashScreen = { screen: "home" };
 const noSubscribe = () => () => {};
 
-function Dashboard({ state, controller, counter, links }: { state: Extract<StaffState, { phase: "ready" }>; controller: StaffController; counter?: CounterFlow; links: StaffLink[] }) {
+function Dashboard({ state, controller, counter, cash, links }: { state: Extract<StaffState, { phase: "ready" }>; controller: StaffController; counter?: CounterFlow; cash?: CashFlow; links: StaffLink[] }) {
   const qrOn = state.session.features.qrLookup && counter !== undefined;
+  const cashOn = state.session.features.cashTill === true && cash !== undefined;
   return (
     <main className="mx-auto max-w-[560px] px-5 pt-8 pb-12 md:max-w-[880px] md:px-8 md:pt-12">
       <h1 className="font-literata mb-1.5 text-[24px] font-semibold">Καλώς ήρθατε</h1>
@@ -134,6 +139,24 @@ function Dashboard({ state, controller, counter, links }: { state: Extract<Staff
         </button>
       )}
 
+      {/* STAGE-09 (D35 / D36): a customer who registered himself pays 20 EUR in cash; the till confirms it. */}
+      {cashOn && (
+        <button
+          type="button"
+          onClick={() => cash.open()}
+          className="mb-3 flex w-full items-start gap-3.5 rounded-2xl border border-espresso/20 bg-surface p-5 text-left"
+          data-evc-action="cash"
+        >
+          <span className="flex h-11 w-11 flex-none items-center justify-center rounded-xl bg-bronze/12 text-bronze-dark">
+            <Icon path={ICONS.coffee} />
+          </span>
+          <span>
+            <span className="block text-[16px] font-semibold">{CASH_COPY.card.title}</span>
+            <span className="mt-0.5 block text-[12.5px] text-espresso/65">{CASH_COPY.card.hint}</span>
+          </span>
+        </button>
+      )}
+
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         {ACTIONS.filter((action) => !(qrOn && (action.key === "qr" || action.key === "coffee"))).map((action) => (
           <div
@@ -174,9 +197,10 @@ function Dashboard({ state, controller, counter, links }: { state: Extract<Staff
   );
 }
 
-export function StaffApp({ controller, counter, camera, links = [] }: { controller: StaffController; counter?: CounterFlow; camera?: CameraEnv; links?: StaffLink[] }) {
+export function StaffApp({ controller, counter, camera, links = [], cash }: { controller: StaffController; counter?: CounterFlow; camera?: CameraEnv; links?: StaffLink[]; cash?: CashFlow }) {
   const state = useSyncExternalStore(controller.subscribe, controller.getState);
   const counterState = useSyncExternalStore(counter?.subscribe ?? noSubscribe, counter?.getState ?? (() => NO_COUNTER));
+  const cashState = useSyncExternalStore(cash?.subscribe ?? noSubscribe, cash?.getState ?? (() => NO_CASH));
   const login = () => controller.reauthenticate();
 
   let content: ReactNode;
@@ -193,8 +217,10 @@ export function StaffApp({ controller, counter, camera, links = [] }: { controll
       content =
         counter && camera && state.session.features.qrLookup && counterState.screen !== "home" ? (
           <CounterScreens flow={counter} camera={camera} />
+        ) : cash && state.session.features.cashTill === true && cashState.screen !== "home" ? (
+          <CashScreens flow={cash} />
         ) : (
-          <Dashboard state={state} controller={controller} counter={counter} links={links} />
+          <Dashboard state={state} controller={controller} counter={counter} cash={cash} links={links} />
         );
       break;
     case "locked":
