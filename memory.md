@@ -1938,5 +1938,5 @@ Branch `feat/evc-member-ui`, stacked on `feat/evc-member-qr`, Draft PR. Nothing 
 - **Tests:** unit CashTillRulesTest; WP suites wp-cash-till, wp-commerce-cash-till (both order storages), CashTillOffTest in wp-common; frontend joinFlow + cashTill tests. **Mutants:** 19 WP (CT1-CT19) and 12 frontend: frontend 664 -> **676 = 4 x 169**. Packager rules + selfTest negatives for the cash files.
 - **Lessons:** new code must not duplicate or reindent the exact text of an existing mutant pattern (WC2, WC46, QL17/18, PP13 broke and were fixed); commerce suites can only be run in CI.
 - Two WP mutants (marker check, completion_context) were dropped as equivalent: the old actor refusal fires before them (defence in depth). 17 WP mutants kept.
-- **Code SHA: see the final report (CT10 / CT19 removed after CI of 6c97b38, which was otherwise green except those two).**
+- **Code SHA `7fd72e2077f14a86314de8474e7482fa79bdad8e`** (CT10 / CT19 removed after CI of 6c97b38, which was otherwise green). CI on 7fd72e2, no re-runs, **49/49 success**: foundation push 50314111260, frontend push 50314105056, foundation PR 50314113826, frontend PR 50314114096. Package: /home/claude/evangelou-staging-package/evangelou-club-7fd72e2.zip, 210 files. Not uploaded anywhere.
 
