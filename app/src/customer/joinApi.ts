@@ -24,7 +24,11 @@ export type RegisterResult =
 export type TermsResult = { kind: "ok" } | { kind: "invalid" } | { kind: "signed_out" } | { kind: "unavailable" } | { kind: "error" };
 export type CheckoutResult = { kind: "checkout"; url: string } | { kind: "member"; url: string } | { kind: "terms_required" } | { kind: "signed_out" } | { kind: "unavailable" } | { kind: "error" };
 
+/** STAGE-09 (D35): the choice «Πληρωμή στο κατάστημα με μετρητά»: nothing is created, the page only shows what to do next. */
+export type CashResult = { kind: "cash" } | { kind: "member"; url: string } | { kind: "terms_required" } | { kind: "signed_out" } | { kind: "unavailable" } | { kind: "error" };
+
 export interface JoinApi {
+  cash(): Promise<CashResult>;
   register(form: JoinForm, honeypot: string): Promise<RegisterResult>;
   acceptTerms(): Promise<TermsResult>;
   checkout(): Promise<CheckoutResult>;
@@ -49,7 +53,7 @@ export function parseRegister(status: number, body: unknown): RegisterResult {
       if (!isRecord(body.fields)) return { kind: "error" };
       const fields: Record<string, string> = {};
       for (const [name, code] of Object.entries(body.fields)) {
-        if (!["name", "phone", "email", "password"].includes(name) || typeof code !== "string" || !FIELD_CODE.test(code)) return { kind: "error" };
+        if (!["name", "phone", "email", "password", "confirm"].includes(name) || typeof code !== "string" || !FIELD_CODE.test(code)) return { kind: "error" };
         fields[name] = code;
       }
       return { kind: "invalid", fields };
@@ -74,6 +78,19 @@ export function parseCheckout(status: number, body: unknown, origin: string): Ch
   if (body.result !== "ok" || (body.next !== "checkout" && body.next !== "member")) return { kind: "error" };
   const url = sameOrigin(body.url, origin);
   return url ? { kind: body.next, url } : { kind: "error" };
+}
+
+export function parseCash(status: number, body: unknown, origin: string): CashResult {
+  if (status === 401) return { kind: "signed_out" };
+  if (status === 503 && isRecord(body) && body.result === "unavailable") return { kind: "unavailable" };
+  if (status !== 200 || !isRecord(body)) return { kind: "error" };
+  if (body.result === "terms_required" && Object.keys(body).length === 1) return { kind: "terms_required" };
+  if (body.result === "ok" && body.next === "cash" && Object.keys(body).length === 2) return { kind: "cash" };
+  if (body.result === "ok" && body.next === "member") {
+    const url = sameOrigin(body.url, origin);
+    return url ? { kind: "member", url } : { kind: "error" };
+  }
+  return { kind: "error" };
 }
 
 export function createJoinApi(
@@ -128,12 +145,16 @@ export function createJoinApi(
 
   return {
     async register(form, honeypot) {
-      const reply = await post("/join/account", { name: form.name, phone: form.phone, email: form.email, password: form.password, evc_extra: honeypot });
+      const reply = await post("/join/account", { name: form.name, phone: form.phone, email: form.email, password: form.password, password_confirm: form.confirm, evc_extra: honeypot });
       return reply ? parseRegister(reply.status, reply.body) : { kind: "error" };
     },
     async acceptTerms() {
       const reply = await post("/join/terms", { accept: true });
       return reply ? parseTerms(reply.status, reply.body) : { kind: "error" };
+    },
+    async cash() {
+      const reply = await post("/join/cash", {});
+      return reply ? parseCash(reply.status, reply.body, origin) : { kind: "error" };
     },
     async checkout() {
       const reply = await post("/join/checkout", {});

@@ -1,4 +1,5 @@
 import { isValidNonce, type StaffConfig } from "./config";
+import { restRouteUrl } from "../lib/restRoute";
 
 /**
  * Transport for the REAL staff app. Same origin only, WordPress cookie
@@ -89,7 +90,7 @@ export class StaffApiError extends Error {
 export interface SessionStatus {
   expiresAt: string;
   idleTimeoutSeconds: number;
-  features: { qrLookup: boolean; phoneLookup: boolean; coffeeRedemption: boolean; history: boolean };
+  features: { qrLookup: boolean; phoneLookup: boolean; coffeeRedemption: boolean; history: boolean; /** STAGE-09: only present (true) while the server says the till can take cash. */ cashTill?: boolean };
 }
 
 export interface StaffApi {
@@ -150,7 +151,7 @@ export function createStaffApi(
     let res: Response;
     let text: string;
     try {
-      res = await raceAbort(staffFetch(`${config.restBase}${path}`, { method, signal: controller.signal }), controller.signal);
+      res = await raceAbort(staffFetch(restRouteUrl(config.restBase, path), { method, signal: controller.signal }), controller.signal);
       text = await raceAbort(res.text(), controller.signal);
     } catch (err) {
       if (err instanceof StaffApiError) throw err;
@@ -195,6 +196,7 @@ export function createStaffApi(
           phoneLookup: f.phone_lookup === true,
           coffeeRedemption: f.coffee_redemption === true,
           history: f.history === true,
+          ...(f.cash_till === true ? { cashTill: true } : {}),
         },
       };
     },

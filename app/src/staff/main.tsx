@@ -9,6 +9,8 @@ import { StaffController } from "./staffController";
 import { CounterFlow } from "./member/counterFlow";
 import { createMemberApi } from "./member/memberApi";
 import { browserCameraEnv } from "./member/qrCamera";
+import { createCashApi } from "./cash/cashApi";
+import { CashFlow } from "./cash/cashFlow";
 
 // REAL staff entrypoint, served only by the WordPress plugin at /club-admin/.
 // It never imports the ordering app, the ordering admin or any demo/mock module.
@@ -71,9 +73,12 @@ if (!parsed.ok) {
   // while GET /session reports features.qr_lookup === true.
   const counter = new CounterFlow({ controller, api: createMemberApi(staffApi, config.restBase) });
 
+  // STAGE-09: the cash flow. Constructing it sends nothing; StaffApp shows it only while GET /session reports features.cash_till.
+  const cash = new CashFlow({ controller, api: createCashApi(staffApi, config.restBase) });
+
   root.render(
     <StrictMode>
-      <StaffApp controller={controller} counter={counter} camera={browserCameraEnv()} />
+      <StaffApp controller={controller} counter={counter} camera={browserCameraEnv()} links={config.links ?? []} cash={cash} />
     </StrictMode>,
   );
   void controller.boot();

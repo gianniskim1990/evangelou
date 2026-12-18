@@ -53,6 +53,15 @@ final class EVC_Rest_Session_Controller {
         // empty, so the same answer is used for both (the empty-catalogue gap is documented in
         // docs/member-qr.md; the redeem route still refuses with 503 if it ever were empty).
         $qr = EVC_Rest_Lookup_Controller::lookup_ready();
+        $features = array(
+            'qr_lookup' => $qr,
+            'phone_lookup' => false,
+            'coffee_redemption' => $qr,
+            'history' => false,
+        );
+        if (class_exists('EVC_Cash_Till_Plugin') && EVC_Cash_Till_Plugin::ready()) {
+            $features['cash_till'] = true; // STAGE-09: reported only while cash at the till can really be taken
+        }
         return new WP_REST_Response(array(
             'authenticated' => true,
             'session' => array(
@@ -61,12 +70,7 @@ final class EVC_Rest_Session_Controller {
                 'idle_timeout_seconds' => EVC_Staff_Session::IDLE_SECONDS,
                 'idle_lock_seconds' => EVC_Staff_Shell::IDLE_LOCK_SECONDS,
             ),
-            'features' => array(
-                'qr_lookup' => $qr,
-                'phone_lookup' => false,
-                'coffee_redemption' => $qr,
-                'history' => false,
-            ),
+            'features' => $features,
         ), 200);
     }
 
