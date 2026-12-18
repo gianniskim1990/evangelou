@@ -32,7 +32,7 @@ order is **never** sent to pay again. They go to the member area instead.
 | D20 | (2026-11-18) Newsletter consent only through FluentCRM's own «Add a subscription checkbox to the WooCommerce checkout page», **unticked** by default, for everyone (the Club join checkout included); the FluentCRM WooCommerce integration's Default Contact Status = «Transactional». Pending the shop owner's consent via the technician before production. | below |
 | D13 | The Club terms page already exists. The technician sets `EVC_CLUB_TERMS_URL` to it; no URL ships in code. Without it, the terms step shows the terms sentence and the privacy link only (the current fallback). | Configuration |
 | D14 | No e-mail confirmation step: from the account straight to the terms and payment. | Security: what remains possible |
-| D15 | Bank transfer (`bacs`) is the ONLY payment method for the Club subscription. If it is not available, no method is offered and a Greek message says so (fail closed). Other products are unchanged. | WooCommerce cart and checkout |
+| D15 | **Changed by D35 (STAGE-09, only while `EVC_CLUB_CASH_TILL_ENABLED` is on; see [cash-till.md](cash-till.md)): cash at the shop is a second way, confirmed from the till tablet. Online checkout is still bank transfer only.** Bank transfer (`bacs`) is the ONLY payment method for the Club subscription. If it is not available, no method is offered and a Greek message says so (fail closed). Other products are unchanged. | WooCommerce cart and checkout |
 | D16 | The failure limit stays at 10 failures per 5 minutes per client. | Security: abuse protection |
 | D17 | The per-client success cap default is 10 new accounts per hour (was 3). | Configuration, Security |
 

@@ -4059,6 +4059,78 @@ const mutants = [
     search: "import { MessagesSection, MessageView } from \"./MessagesPanel\";\n",
     replace: "import { MessagesSection, MessageView } from \"./MessagesPanel\";\nimport \"../preview/previewCopy\";\n",
   },
+  {
+    id: "CT-F1-not-ready-customer-can-be-chosen",
+    file: "staff/cash/cashFlow.ts",
+    search: "if (!picked || picked.state !== \"ready\") return;",
+    replace: "if (!picked) return;",
+  },
+  {
+    id: "CT-F2-final-confirmation-at-the-first-question",
+    file: "staff/cash/cashFlow.ts",
+    search: "if (s.screen !== \"confirm\" || s.stage !== 2 || this.working || !this.ready()) return;",
+    replace: "if (s.screen !== \"confirm\" || this.working || !this.ready()) return;",
+  },
+  {
+    id: "CT-F3-final-button-sends-twice",
+    file: "staff/cash/cashFlow.ts",
+    search: "if (s.screen !== \"confirm\" || s.stage !== 2 || this.working || !this.ready()) return;",
+    replace: "if (s.screen !== \"confirm\" || s.stage !== 2 || !this.ready()) return;",
+  },
+  {
+    id: "CT-F4-unknown-outcome-offers-a-resend",
+    file: "staff/cash/cashFlow.ts",
+    search: "if (v.kind === \"unknown\") return this.go({ screen: \"done\", status: \"unknown\" });",
+    replace: "if (v.kind === \"unknown\") return this.patch({ ...s, busy: false, notice: \"error\" });",
+  },
+  {
+    id: "CT-F5-first-question-sends-the-activation",
+    file: "staff/cash/cashFlow.ts",
+    search: "if (s.screen === \"confirm\" && s.stage === 1 && !s.busy) this.patch({ ...s, stage: 2, notice: null });",
+    replace: "if (s.screen === \"confirm\" && s.stage === 1 && !s.busy) void this.finalConfirm();",
+  },
+  {
+    id: "CT-F6-flow-opens-without-the-feature",
+    file: "staff/cash/cashFlow.ts",
+    search: "return s.phase === \"ready\" && s.session.features.cashTill === true;",
+    replace: "return s.phase === \"ready\";",
+  },
+  {
+    id: "CT-A1-any-amount-accepted",
+    file: "staff/cash/cashApi.ts",
+    search: "|| body.amount !== \"20,00\" ||",
+    replace: "||",
+  },
+  {
+    id: "CT-A2-more-than-five-results-accepted",
+    file: "staff/cash/cashApi.ts",
+    search: "|| body.results.length > 5) return null;",
+    replace: ") return null;",
+  },
+  {
+    id: "CT-A3-activate-error-is-a-failure-not-unknown",
+    file: "staff/cash/cashApi.ts",
+    search: "        return { kind: \"unknown\" };\n      }\n    },\n  };",
+    replace: "        return { kind: \"done\", status: \"failed\" };\n      }\n    },\n  };",
+  },
+  {
+    id: "CT-A4-extra-keys-in-a-result-accepted",
+    file: "staff/cash/cashApi.ts",
+    search: "if (!isRecord(r) || !keysAre(r, [\"ref\", \"name\", \"email\", \"state\"])) return null;",
+    replace: "if (!isRecord(r)) return null;",
+  },
+  {
+    id: "CT-J1-cash-flag-needs-no-exact-true",
+    file: "customer/joinConfig.ts",
+    search: "d.cash === true",
+    replace: "d.cash",
+  },
+  {
+    id: "CT-S1-cash-feature-by-truthy-value",
+    file: "staff/staffApi.ts",
+    search: "f.cash_till === true",
+    replace: "f.cash_till",
+  },
 ];
 
 // ---- Driver ---------------------------------------------------------------

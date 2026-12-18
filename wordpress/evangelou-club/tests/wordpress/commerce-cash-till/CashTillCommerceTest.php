@@ -363,6 +363,20 @@ final class CashTillCommerceTest extends EVC_WP_Test_Case {
         $this->assertSame(array(), $this->orders($customer));
     }
 
+    public function test_the_activation_itself_refuses_a_customer_without_the_terms_and_any_non_customer(): void {
+        $no_terms = $this->customer('Παπαδοπούλου', false);
+        $r = $this->confirmer->confirm_till_cash($this->staff, $no_terms);
+        $this->assertSame(EVC_Wc_Completion_Result::REFUSED, $r->outcome);
+        $this->assertSame('terms_missing', $r->reason);
+        $admin = $this->create_user_with_role('administrator');
+        update_user_meta($admin, EVC_Cash_Till_Rules::TERMS_META, array('version' => EVC_Onboarding_Rules::TERMS_VERSION));
+        $r = $this->confirmer->confirm_till_cash($this->staff, $admin);
+        $this->assertSame('not_a_customer', $r->reason);
+        $this->assertSame('customer_not_found', $this->confirmer->confirm_till_cash($this->staff, 999999)->reason);
+        $this->assertSame(array(), $this->orders($no_terms));
+        $this->assertSame(array(), $this->orders($admin));
+    }
+
     // ---- reversal, owner list, thank-you text -------------------------------------------------------
 
     public function test_the_administrator_reverses_in_wordpress_and_the_card_freezes(): void {

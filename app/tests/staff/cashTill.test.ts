@@ -8,7 +8,9 @@ import { createCashApi, parseActivate, parsePrepare, parseSearch } from "../../s
 import { CASH_COPY } from "../../src/staff/cash/cashCopy";
 import { CashFlow, type CashScreen } from "../../src/staff/cash/cashFlow";
 import { CashScreens } from "../../src/staff/cash/CashScreens";
-import { StaffApiError, type StaffApi } from "../../src/staff/staffApi";
+import { StaffApiError, createStaffApi, type StaffApi } from "../../src/staff/staffApi";
+import type { StaffConfig } from "../../src/staff/config";
+import { fakeFetch, json } from "../club/helpers";
 import { JOIN_COPY } from "../../src/customer/joinCopy";
 import { parseCash } from "../../src/customer/joinApi";
 import { parseJoinConfig } from "../../src/customer/joinConfig";
@@ -88,6 +90,29 @@ describe("STAGE-09 till: strict reply parsers", () => {
     assert.ok(none.ok && none.config.cash === false);
     const cashStep = parseJoinConfig(JSON.stringify({ ...base, step: "cash" }), "https://shop.example");
     assert.ok(cashStep.ok);
+  });
+});
+
+describe("STAGE-09 till: the session status", () => {
+  const CONFIG: StaffConfig = {
+    restBase: "https://shop.example/wp-json/evangelou-club/v1",
+    nonce: "0a1b2c3d4e",
+    loginUrl: "https://shop.example/wp-login.php?reauth=1",
+    shellUrl: "https://shop.example/club-admin/",
+    idleLockSeconds: 300,
+    sessionRef: "0123456789abcdef0123456789abcdef",
+    appVersion: "test",
+    features: { qrLookup: false, phoneLookup: false, coffeeRedemption: false, history: false },
+  };
+  const status = (features: Record<string, unknown>) =>
+    createStaffApi(CONFIG, fakeFetch(() => json(200, { authenticated: true, session: { expires_at: "2026-10-10T22:00:00+03:00", idle_timeout_seconds: 1800 }, features }))).getSession();
+
+  it("the cash feature is on only for the exact boolean true", async () => {
+    assert.equal((await status({ cash_till: true })).features.cashTill, true);
+    for (const v of ["true", "yes", 1, "1", null, false, [true], {}]) {
+      assert.ok((await status({ cash_till: v })).features.cashTill === undefined, JSON.stringify(v));
+    }
+    assert.ok((await status({})).features.cashTill === undefined);
   });
 });
 
