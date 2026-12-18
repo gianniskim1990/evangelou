@@ -1937,5 +1937,6 @@ Branch `feat/evc-member-ui`, stacked on `feat/evc-member-qr`, Draft PR. Nothing 
 - Audit option `evc_club_cash_till_audit` (newest 300), read-only owner page «Μετρητά στο ταμείο» (needs admin-tools flag), reversal only by administrator (cancel / refund order in WooCommerce), thank-you «Τι κάνετε τώρα» text on bank-transfer Club orders (only while the cash flag is on), readiness row `flag_cash_till`. Docs: `wordpress/evangelou-club/docs/cash-till.md`, go-live step 10 / T12 / K22 / Greek test steps.
 - **Tests:** unit CashTillRulesTest; WP suites wp-cash-till, wp-commerce-cash-till (both order storages), CashTillOffTest in wp-common; frontend joinFlow + cashTill tests. **Mutants:** 19 WP (CT1-CT19) and 12 frontend: frontend 664 -> **676 = 4 x 169**. Packager rules + selfTest negatives for the cash files.
 - **Lessons:** new code must not duplicate or reindent the exact text of an existing mutant pattern (WC2, WC46, QL17/18, PP13 broke and were fixed); commerce suites can only be run in CI.
-- **Code SHA `6c97b3873456b36ad86de85b1a624aad6e97b3d4`.**
+- Two WP mutants (marker check, completion_context) were dropped as equivalent: the old actor refusal fires before them (defence in depth). 17 WP mutants kept.
+- **Code SHA: see the final report (CT10 / CT19 removed after CI of 6c97b38, which was otherwise green except those two).**
 

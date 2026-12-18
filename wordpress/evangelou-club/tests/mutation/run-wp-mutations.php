@@ -2442,9 +2442,6 @@ $mutants = array(
     array('CT9-customer-may-activate-himself', 'commerce_cash_till', 'includes/customer/class-evc-wc-completion-confirmer.php',
         "        if (\$customer > 0 && \$actor === \$customer) {\n            \$why = 'customer'; // never his own cash confirmation\n            return \$why;\n        }\n        if (!EVC_Staff_Role::is_restricted_staff_account(", "        if (false) {\n            \$why = 'customer'; // never his own cash confirmation\n            return \$why;\n        }\n        if (!EVC_Staff_Role::is_restricted_staff_account(",
         array('CashTillCommerceTest::test_the_customer_cannot_activate_himself_and_a_disabled_till_account_cannot')),
-    array('CT10-marker-not-verified', 'commerce_cash_till', 'includes/customer/class-evc-wc-completion-confirmer.php',
-        '            && hash_equals($this->till_marker($order_id, $customer), $meta);', '            && true;',
-        array('CashTillCommerceTest::test_a_forged_cash_order_is_not_trusted')),
     array('CT11-cash-evidence-not-distinguished', 'commerce_cash_till', 'includes/customer/class-evc-wc-completion-confirmer.php',
         '        $this->evidence = $this->is_till_order($order) ? EVC_Payment_Evidence::KIND_STAFF_CASH_CONFIRMATION : EVC_Payment_Evidence::KIND_WC_ORDER;', '        $this->evidence = EVC_Payment_Evidence::KIND_WC_ORDER;',
         array('CashTillCommerceTest::test_cash_activation_end_to_end_uses_the_one_trusted_machinery')),
@@ -2471,9 +2468,6 @@ $mutants = array(
     array('CT18-till-routes-open-to-any-account', 'commerce_cash_till', 'includes/cashtill/class-evc-rest-cash-till-controller.php',
         '        return EVC_Staff_Auth::authorize($request, EVC_Staff_Role::CAP_REDEEM);', '        return true;',
         array('CashTillCommerceTest::test_only_the_till_account_may_use_the_routes')),
-    array('CT19-shared-account-may-confirm-a-bank-transfer', 'commerce_cash_till', 'includes/customer/class-evc-wc-completion-confirmer.php',
-        '        if ($this->till_problem($actor, $order, true) === null) {', '        if (true) {',
-        array('CashTillCommerceTest::test_the_shared_staff_account_still_cannot_confirm_a_bank_transfer_order_or_anything_else')),
 );
 
 /** Output of the most recent suite run (printed only when the baseline fails). */

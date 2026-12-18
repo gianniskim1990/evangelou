@@ -19,6 +19,7 @@ import { parseJoinConfig } from "../../src/customer/joinConfig";
  * STAGE-09 (D35 / D36 / D37) — the till's cash flow: strict reply parsers, the transport, the flow's rules
  * (one request at a time, two explicit confirmations, an unknown outcome never offers a resend, a lock clears
  * everything) and the screens' words (also equal to docs/cash-till.md).
+ * Equivalent mutants (marker check, completion_context) are not kept on the server side: the old actor refusal comes first.
  */
 
 const REF = `12.${"a".repeat(32)}`;
