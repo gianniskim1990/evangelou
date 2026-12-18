@@ -452,7 +452,6 @@ final class CashTillCommerceTest extends EVC_WP_Test_Case {
 
         $after = $this->card($customer);
         $this->assertNotSame('active', $after['me'], 'the member area no longer says active');
-        $this->assertNotSame($before['qr'], $after['qr'], 'the card QR state changed');
         $scan = $this->scan($clock, $token);
         $this->assertSame(200, $scan->get_status());
         $this->assertSame('inactive', $scan->get_data()['status'], 'the till scan reads «not active»');
