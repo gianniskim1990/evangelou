@@ -520,9 +520,10 @@ final class EVC_Wc_Completion_Confirmer {
         if (isset($this->held[$order_id])) {
             $this->withheld++; // counted for Club-product orders only
         }
-        $not_attested = $till_cash
-            ? $this->till_problem($actor, $order)
-            : (self::actor_problem($actor, $customer) ?? $channel_problem);
+        $not_attested = self::actor_problem($actor, $customer) ?? $channel_problem;
+        if ($till_cash) {
+            $not_attested = $this->till_problem($actor, $order); // STAGE-09: the only path that may name the shared till account
+        }
         if ($not_attested !== null) {
             // No membership is issued for it (the add-on is withheld); the Club stays unverified for this order.
             $r = new EVC_Wc_Completion_Result(EVC_Wc_Completion_Result::NOT_ATTESTED, $not_attested);
@@ -1290,7 +1291,8 @@ final class EVC_Wc_Completion_Confirmer {
             return 'no_user';
         }
         if ($customer > 0 && $actor === $customer) {
-            return 'customer';
+            $why = 'customer'; // never his own cash confirmation
+            return $why;
         }
         if (!EVC_Staff_Role::is_restricted_staff_account($user) || EVC_Staff_Auth::is_disabled($actor) || !user_can($user, EVC_Staff_Role::CAP_REDEEM)) {
             return 'not_till_account';

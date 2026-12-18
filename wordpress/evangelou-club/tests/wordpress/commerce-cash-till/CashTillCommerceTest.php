@@ -252,7 +252,7 @@ final class CashTillCommerceTest extends EVC_WP_Test_Case {
         $this->assertContains($this->till(self::SEARCH, array())->get_status(), array(400, 422));
         $last = 0;
         for ($i = 0; $i < 40; $i++) {
-            $last = $this->till(self::SEARCH, array('query' => 'Ζωγραφάκηςς' . $i))->get_status();
+            $last = $this->till(self::SEARCH, array('query' => 'Ζωγραφάκης'))->get_status();
             if ($last === 429) {
                 break;
             }
@@ -306,7 +306,6 @@ final class CashTillCommerceTest extends EVC_WP_Test_Case {
     // ---- the shared account stays refused everywhere else -------------------------------------------
 
     public function test_the_shared_staff_account_still_cannot_confirm_a_bank_transfer_order_or_anything_else(): void {
-        $this->setExpectedDeprecated('pmprommpu_addMembershipLevel');
         $customer = $this->customer();
         $order = $this->bank_order($customer);
         // The old confirmation path, called directly.
@@ -327,7 +326,6 @@ final class CashTillCommerceTest extends EVC_WP_Test_Case {
     }
 
     public function test_a_forged_cash_order_is_not_trusted(): void {
-        $this->setExpectedDeprecated('pmprommpu_addMembershipLevel');
         $customer = $this->customer();
         // A hand-made order that only CLAIMS to be a till order (created_via and a wrong marker).
         $order = wc_create_order(array('customer_id' => $customer, 'created_via' => EVC_Cash_Till_Rules::CREATED_VIA));

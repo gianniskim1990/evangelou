@@ -124,7 +124,7 @@ export function Offer({ go, onPay, secondary, steps, live, cash }: { go: (s: Cus
           </Btn>
           {/* STAGE-09 (D35): the second way, shown only while the shop's till can take cash. */}
           {cash && (
-            <Btn tone="line" disabled={cash.disabled} onClick={cash.onClick} className="w-full min-h-14 px-8 text-[17px]" data-evc-action="pay-cash">
+            <Btn tone="line" disabled={cash.disabled} onClick={cash.onClick} className="min-h-14 w-full px-8 text-[17px]" data-evc-action="pay-cash">
               {cash.label}
             </Btn>
           )}
